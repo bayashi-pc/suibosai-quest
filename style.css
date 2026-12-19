@@ -1028,3 +1028,76 @@ nav span {
     bottom: var(--bottom);
   }
 }
+
+/* Voice player and independent music switch */
+.tools,
+.mixer {
+  display: flex;
+  gap: 8px;
+}
+.listen {
+  color: var(--blue);
+  flex: none;
+}
+.listen.on {
+  background: #0a596f;
+  color: #a2fbff;
+  border-color: #4bd6e8;
+}
+.heading .listen,
+.sheet .listen,
+.result > .row .listen {
+  margin-left: auto;
+}
+.mixer button {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 9px;
+  border: 1px solid #52759e;
+  background: #0b203c;
+}
+.mixer b {
+  color: var(--muted);
+  font-size: 14px;
+}
+.mixer [aria-pressed="true"] b {
+  color: #63f7ce;
+}
+.logSpeaker {
+  margin-top: 24px;
+  color: var(--blue);
+}
+.logSpeaker + .report {
+  margin-top: 8px;
+}
+.action.voicing {
+  border-color: var(--blue);
+  box-shadow: inset 3px 0 var(--blue);
+}
+.talk:has(.voicing) {
+  border-color: #68dbff;
+}
+.sheetBody .voicing,
+.result .voicing,
+.analysis .voicing {
+  color: #a7f3ff;
+}
+.result > .row .tag {
+  margin-right: auto;
+}
+@container (width < 365px) {
+  .heading .tag {
+    font-size: 11px;
+  }
+  .heading h2,
+  .sheet h2 {
+    font-size: 17px;
+  }
+  .result > .row .tag {
+    font-size: 13px;
+    letter-spacing: 0.04em;
+  }
+  .result {
+    padding-inline: 12px;
+  }
+}

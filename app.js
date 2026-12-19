@@ -3,6 +3,9 @@ const $ = (s) => document.querySelector(s);
 const screenBox = $("#screen"),
   layer = $("#layer");
 const paths = {
+  sliders: "M4 7h4m4 0h8M4 17h8m4 0h4M8 5h4v4H8zM12 15h4v4h-4z",
+  voice: "M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4",
+  stop: "M6 6h12v12H6z",
   sound: "M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8m3-11q7 7 0 14",
   mute: "M3 9h4l5-5v16l-5-5H3z M16 9l6 6m0-6-6 6",
   book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M5 9l4 1m6 0 4-1",
@@ -28,7 +31,7 @@ const paths = {
   trophy: "M6 3h12v6q0 7-6 7T6 9zM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 4v5m-5 0h10",
 };
 function icon(id, size = 23) {
-  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${id === "play" ? "currentColor" : "none"}" stroke="currentColor" stroke-width="${id === "play" ? 0 : 2}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`;
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${id === "play" || id === "stop" ? "currentColor" : "none"}" stroke="currentColor" stroke-width="${id === "play" ? 0 : 2}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`;
 }
 function seed(n) {
   return (k) => {
@@ -547,21 +550,245 @@ function titleArt() {
     rain(p, t, 240, 480, 46, 40);
   });
 }
+// Audio clips are indexed by the displayed Japanese text.
+// Only the current voice line is decoded. Cancelling a scene invalidates pending decodes.
 let muted = false,
   ctx,
+  master,
+  bed,
+  bgmBuffer,
   track,
-  master;
+  themeTicket = 0;
+let voiceEnabled = true,
+  bgmEnabled = true,
+  voiceSource,
+  voiceTicket = 0,
+  playing = false,
+  voiceGroup = "";
+const musicVolume = 0.32,
+  voiceVolume = 1;
+let helpAudio;
+const soundReady = new Promise((resolve) => {
+  if (window.questAudio) return resolve(window.questAudio);
+  const pack = document.createElement("script");
+  pack.src = "./soundtrack.js?v=2";
+  pack.onload = () => resolve(window.questAudio);
+  pack.onerror = () => resolve(null);
+  document.head.append(pack);
+});
 function initSound() {
-  const Audio = window.AudioContext || window.webkitAudioContext;
-  if (!Audio) return;
+  const AudioEngine = window.AudioContext || window.webkitAudioContext;
+  if (!AudioEngine) return;
   if (!ctx) {
-    ctx = new Audio();
+    ctx = new AudioEngine();
     master = ctx.createGain();
     master.gain.value = muted ? 0 : 1;
     master.connect(ctx.destination);
+    bed = ctx.createGain();
+    bed.gain.value = 0;
+    bed.connect(master);
   }
-  if (ctx.state === "suspended") ctx.resume().catch(() => {});
+  if (ctx.state !== "running") ctx.resume().catch(() => {});
 }
+function decode(data) {
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  return new Promise((done, fail) => ctx.decodeAudioData(bytes.buffer, done, fail));
+}
+function mix() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  bed.gain.cancelScheduledValues(t);
+  bed.gain.setTargetAtTime(bgmEnabled ? musicVolume * (playing ? 0.26 : 1) : 0, t, playing ? 0.035 : 0.19);
+  master.gain.setTargetAtTime(muted ? 0 : 1, t, 0.015);
+}
+function stopMusic() {
+  themeTicket++;
+  if (track) {
+    track.stop();
+    track.disconnect();
+    track = null;
+  }
+}
+async function music() {
+  stopMusic();
+  if (!ctx) return;
+  const ticket = themeTicket;
+  try {
+    const pack = await soundReady;
+    if (!pack || ticket !== themeTicket) return;
+    bgmBuffer ??= decode(pack.music);
+    const buffer = await bgmBuffer;
+    if (ticket !== themeTicket) return;
+    track = ctx.createBufferSource();
+    track.buffer = buffer;
+    track.loop = true;
+    track.loopEnd = Math.min(buffer.duration, 45);
+    track.connect(bed);
+    track.start();
+    mix();
+  } catch (err) {
+    bgmBuffer = null;
+    console.warn("BGMを再生できませんでした", err);
+  }
+}
+function voiceButton(group = "page") {
+  return `<button class="square listen" data-act="listen" data-group="${group}" aria-label="音声を再生">${icon("voice")}</button>`;
+}
+function updateVoiceUI() {
+  document.querySelectorAll(".listen").forEach((b) => {
+    const on = playing && voiceGroup === b.dataset.group && (layer.hidden || layer.contains(b));
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-label", on ? "読み上げを止める" : "音声を再生");
+    b.innerHTML = icon(on ? "stop" : "voice", 23);
+  });
+}
+function stopVoice() {
+  voiceTicket++;
+  if (voiceSource) {
+    voiceSource.onended = null;
+    voiceSource.stop();
+    voiceSource.disconnect();
+    voiceSource = null;
+  }
+  if (helpAudio) {
+    helpAudio.onended = null;
+    helpAudio.pause();
+  }
+  if (fallbackSpeaking) window.speechSynthesis?.cancel();
+  fallbackSpeaking = false;
+  playing = false;
+  voiceGroup = "";
+  $(".voicing")?.classList.remove("voicing");
+  updateVoiceUI();
+  mix();
+}
+let fallbackSpeaking = false;
+function readLines(parts, group = "page", manual = false) {
+  stopVoice();
+  if (muted || (!manual && !voiceEnabled) || document.hidden) return;
+  const ticket = voiceTicket;
+  let queue = parts
+    .filter(Boolean)
+    .map((item) => (typeof item === "string" ? { text: item } : { node: item, text: item.textContent.trim() }));
+  if (!queue.length) return;
+  playing = true;
+  voiceGroup = group;
+  updateVoiceUI();
+  mix();
+  async function next() {
+    if (ticket !== voiceTicket) return;
+    $(".voicing")?.classList.remove("voicing");
+    const part = queue.shift();
+    if (!part) {
+      stopVoice();
+      return;
+    }
+    const { text, node } = part;
+    try {
+      const pack = await soundReady;
+      if (ticket !== voiceTicket) return;
+      if (!pack?.lines[text]) throw new Error("音声未収録 " + text);
+      if (!ctx) {
+        // An explicit help replay can precede the first Start tap.
+        helpAudio ??= new Audio();
+        helpAudio.src = "data:audio/mpeg;base64," + pack.lines[text];
+        helpAudio.onended = next;
+        await helpAudio.play();
+        return;
+      }
+      const buffer = await decode(pack.lines[text]);
+      if (ticket !== voiceTicket) return;
+      node?.classList.add("voicing");
+      const source = ctx.createBufferSource(),
+        volume = ctx.createGain();
+      voiceSource = source;
+      source.buffer = buffer;
+      volume.gain.value = voiceVolume;
+      source.connect(volume);
+      volume.connect(master);
+      source.onended = () => {
+        source.disconnect();
+        volume.disconnect();
+        if (ticket !== voiceTicket) return;
+        voiceSource = null;
+        setTimeout(next, 105);
+      };
+      source.start();
+    } catch (err) {
+      if (ticket !== voiceTicket) return;
+      if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+        stopVoice();
+        return;
+      }
+      const speech = new SpeechSynthesisUtterance(text);
+      speech.lang = "ja-JP";
+      speech.rate = 1.05;
+      fallbackSpeaking = true;
+      speech.onend = speech.onerror = () => {
+        if (ticket === voiceTicket) {
+          fallbackSpeaking = false;
+          next();
+        }
+      };
+      window.speechSynthesis.speak(speech);
+    }
+  }
+  next();
+}
+function readPage(manual = false, group = "page") {
+  const all = (selector) => [...document.querySelectorAll(selector)];
+  let lines = [];
+  if (!layer.hidden) {
+    lines = [$("#dialogTitle"), ...all(".sheetBody h3,.sheetBody p:not(.credits)")];
+  } else if ($(".result")) {
+    if (group === "log") {
+      lines = [
+        "行動ログ",
+        ...all(".report li").map(
+          (li) => li.querySelector("strong").textContent + "。" + li.querySelector("p").textContent,
+        ),
+      ];
+    } else if (group === "real") lines = ["リアルクエスト", ...all(".real h2,.real p")];
+    else lines = [$(".result>h2"), $(".score").firstChild.textContent.trim() + "点！", $(".result>p")];
+  } else if ($(".quest")) {
+    lines = [$(".talk p"), $(".quest>.note"), "訓練です。", $(".alert strong"), "どうする？", ...all(".action")];
+    if (manual) lines.unshift("ステージ" + g.id, $(".heading h2"));
+  } else if ($(".map")) {
+    lines = ["水防災システム。地図で雨量計、水位計、カメラを選んでね。", observation(0)];
+    if (manual)
+      lines.push(
+        "水位の目安は、平常、50パーセント水位、80パーセント水位、氾濫危険水位、氾濫発生の順です。",
+        $("#view .note"),
+      );
+  } else if ($("#cameraNote")) {
+    const prev = $('[data-act="previous"]').getAttribute("aria-pressed") === "true";
+    lines = [$("#cameraNote p"), observation(prev ? 1 : 0), $("#view .note")];
+    if (manual) lines.unshift($(".feed span"));
+  }
+  readLines(lines, group, manual);
+}
+function observation(back) {
+  return `水位${value("level", back)}パーセント。時間雨量${value("rain", back)}ミリ。`;
+}
+function settings() {
+  return `<div class="mixer"><button data-act="voiceToggle" aria-pressed="${voiceEnabled}">ボイス <b>${voiceEnabled ? "ON" : "OFF"}</b></button><button data-act="musicToggle" aria-pressed="${bgmEnabled}">BGM <b>${bgmEnabled ? "ON" : "OFF"}</b></button></div>`;
+}
+function settingsButton() {
+  return `<button class="square" aria-label="音声設定" data-act="settings">${icon("sliders")}</button>`;
+}
+function audioSettings() {
+  stopVoice();
+  modal(
+    "音声設定",
+    `${settings()}<p class="credits note">音声合成　Irodori-TTS v5 Small MF<br>ミナトと案内役は合成音声です。</p><button class="primary" data-act="close">ゲームに戻る</button>`,
+  );
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    stopVoice();
+    ctx?.suspend().catch(() => {});
+  } else if (ctx && !muted) initSound();
+});
 function tone(f, len, delay = 0, vol = 0.045, type = "triangle") {
   if (!ctx || muted || document.hidden) return;
   const osc = ctx.createOscillator(),
@@ -577,30 +804,14 @@ function tone(f, len, delay = 0, vol = 0.045, type = "triangle") {
   osc.start(when);
   osc.stop(when + len + 0.01);
 }
-function music() {
-  clearInterval(track);
-  let n = 0;
-  const notes = [
-    62, 69, 74, 76, 77, 76, 74, 69, 58, 65, 69, 72, 77, 72, 69, 65, 60, 67, 72, 74, 76, 74, 72, 67, 57, 64, 69, 72,
-    76, 72, 69, 64,
-  ];
-  track = setInterval(() => {
-    if (!document.hidden && !muted) {
-      const f = 440 * 2 ** ((notes[n] - 69) / 12);
-      tone(f, 0.46, 0, 0.017);
-      if (n % 8 === 0) tone(f / 2, 1.55, 0, 0.04, "sine");
-      n = (n + 1) % notes.length;
-    }
-  }, 265);
-}
 function soundButton() {
   return `<button class="square" data-act="sound" aria-label="${muted ? "音をオン" : "ミュート"}" aria-pressed="${muted}">${icon(muted ? "mute" : "sound", 24)}</button>`;
 }
 function title() {
-  clearInterval(track);
+  stopMusic();
   screenBox.innerHTML = `<section class="title">
     <canvas id="sky" width="240" height="480" aria-hidden="true"></canvas>
-    <div class="tools">${soundButton()}</div>
+    <div class="tools">${settingsButton()}${soundButton()}</div>
     <h1 class="brand"><span class="sr">水防災クエスト</span><canvas id="logo" width="240" height="104" aria-hidden="true"></canvas>
     <span class="subtitle">東京リバー・サバイバル</span></h1>
     <div class="titleActions"><button class="primary start" data-act="start">${icon("play", 24)}クエスト開始</button>
@@ -701,13 +912,14 @@ function record(key) {
 function modal(title, html) {
   layer.hidden = false;
   layer.innerHTML = `<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
-  <div class="row"><h2 id="dialogTitle">${title}</h2><button class="square" aria-label="閉じる" data-act="close">${icon("close")}</button></div>
+  <div class="row"><h2 id="dialogTitle">${title}</h2>${title === "音声設定" ? "" : voiceButton()}<button class="square" aria-label="閉じる" data-act="close">${icon("close")}</button></div>
   <div class="sheetBody">${html}</div></section>`;
   screenBox.inert = true;
-  layer.querySelector("button").focus({ preventScroll: true });
+  layer.querySelector('[data-act="close"]').focus({ preventScroll: true });
 }
 function closeModal() {
   if (layer.hidden) return;
+  stopVoice();
   layer.hidden = true;
   layer.innerHTML = "";
   screenBox.inert = false;
@@ -715,12 +927,12 @@ function closeModal() {
 function help() {
   modal(
     "遊び方",
-    `<p>東京の架空の街で、豪雨と台風の２つのクエストに挑戦。安全な場所を目指そう！</p>
+    `${settings()}<p>東京の架空の街で、豪雨と台風の２つのクエストに挑戦。安全な場所を目指そう！</p>
   <h3>${icon("map")} 観測データを調べる</h3><p>「水防災システム」の地図で雨量計や水位計をタップ。グラフの傾きに注目しよう。</p>
   <h3>${icon("camera")} 川の変化を見る</h3><p>「水防ライブカメラ」で水の色や流れを見比べよう。赤い点が付いたタブには新しい情報があるよ。</p>
   <h3>${icon("bolt")} ３つの行動ポイント</h3><p>情報の確認は無料。「行動選択」で１回行動すると１ AP を使い、時間が進むよ。情報を集め、早めに動けば各ステージで最高 50 点！</p>
   <p class="note">数値・映像・発表はすべて訓練用。実際は情報収集で避難を遅らせず、自治体の避難情報と周囲の状況に応じて行動してください。</p>
-  <button class="primary" data-act="close">わかった</button>`,
+  <p class="note credits">音声合成　Irodori-TTS v5 Small MF</p><button class="primary" data-act="close">わかった</button>`,
   );
 }
 function render() {
@@ -748,9 +960,10 @@ function render() {
     avatar();
   }
   if (g.tab === "live") cameraArt(0);
+  readPage();
 }
 function heading(title, tag) {
-  return `<div class="row heading"><div><div class="tag">${tag}</div><h2>${title}</h2></div><button class="square" data-act="help" aria-label="遊び方">${icon("help")}</button></div>`;
+  return `<div class="row heading"><div><div class="tag">${tag}</div><h2>${title}</h2></div>${voiceButton()}<button class="square" data-act="help" aria-label="遊び方">${icon("help")}</button></div>`;
 }
 function action(key, id, label) {
   return `<button class="action" data-act="${key}"><span>${icon(id)}</span>${label}${icon("next", 19)}</button>`;
@@ -1256,7 +1469,7 @@ function realQuest() {
     ],
     ["東京都水防チャンネル", "YouTube ライブ配信", "https://www.youtube.com/@TokyoSuibou/streams"],
   ];
-  return `<section class="real"><div class="tag">リアルクエスト</div><h2>あなたの街の観測所を確認しよう</h2><p>今のうちに、自宅の近くの雨量計・水位計と河川カメラを探してみよう。</p>
+  return `<section class="real"><div class="row"><div class="tag">リアルクエスト</div>${voiceButton("real")}</div><h2>あなたの街の観測所を確認しよう</h2><p>今のうちに、自宅の近くの雨量計・水位計と河川カメラを探してみよう。</p>
   ${links.map(([a, b, url]) => `<a href="${url}" target="_blank" rel="noopener noreferrer"><span>${a}<small>${b}</small></span>${icon("external", 19)}</a>`).join("")}
   <p class="note">公式サイトを新しいタブで開きます。ゲーム内の地名・観測値・映像は架空です。実際の避難先と経路は自治体のハザードマップで確認してください。</p></section>`;
 }
@@ -1265,7 +1478,7 @@ function report(result) {
     <ol>${result.log.map((e) => `<li><div class="row"><time>${e.time}</time><strong>${e.label}</strong>${e.points ? `<b>+${e.points}</b>` : ""}</div><p>${e.note}</p></li>`).join("")}</ol></section>`;
 }
 function finish(ok, name, reason) {
-  clearInterval(track);
+  stopMusic();
   cancelAnimationFrame(animation);
   (ok ? [523, 659, 784, 1047] : [392, 311, 196]).forEach((v, i) => tone(v, 0.55, i * 0.14, 0.07));
   const result = { id: g.id, score: g.log.reduce((n, e) => n + e.points, 0), log: g.log };
@@ -1274,21 +1487,50 @@ function finish(ok, name, reason) {
   if (next) firstResult = result;
   const total = result.score + (complete ? firstResult.score : 0);
   screenBox.innerHTML = `<main class="result ${ok ? "win" : "loss"}">
-    <div class="row"><b class="tag">${complete ? "QUEST CLEAR" : next ? "STAGE 01 CLEAR" : "GAME OVER"}</b>${soundButton()}</div>
+    <div class="row"><b class="tag">${complete ? "QUEST CLEAR" : next ? "STAGE 01 CLEAR" : "GAME OVER"}</b>${voiceButton()}${settingsButton()}${soundButton()}</div>
     <div class="medal">${icon(ok ? "trophy" : "warn", 44)}</div>
     <h2>${name}</h2>
     <div class="score">${total}<small> / ${complete ? 100 : 50} 点</small></div>
     <p>${reason}</p>
     <button class="primary" data-act="${next ? "next" : "retry"}">${next ? "ステージ２へ" : complete ? "ステージ２の別の道を試す" : "このステージに再挑戦"}${icon("next")}</button>
-    ${report(result)}${complete ? report(firstResult) : ""}
+    <div class="logSpeaker row"><strong>行動ログを聞く</strong>${voiceButton("log")}</div>${report(result)}${complete ? report(firstResult) : ""}
     ${next ? "" : realQuest()}
     <button class="secondary" data-act="title">タイトルに戻る</button>
   </main>`;
+  readPage();
 }
 document.addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-act]");
   if (!btn) return;
   const key = btn.dataset.act;
+  if (key === "listen") {
+    const group = btn.dataset.group;
+    if (playing && voiceGroup === group) {
+      stopVoice();
+      return;
+    }
+    if (muted) {
+      muted = false;
+      document.querySelectorAll('[data-act="sound"]').forEach((b) => (b.outerHTML = soundButton()));
+    }
+    if (ctx) initSound();
+    readPage(true, group);
+    return;
+  }
+  if (key === "settings") {
+    audioSettings();
+    return;
+  }
+  if (key === "voiceToggle" || key === "musicToggle") {
+    if (key === "musicToggle") bgmEnabled = !bgmEnabled;
+    else {
+      voiceEnabled = !voiceEnabled;
+      if (!voiceEnabled) stopVoice();
+    }
+    $(".mixer").outerHTML = settings();
+    mix();
+    return;
+  }
   if (key === "sound") {
     muted = !muted;
     if (ctx) {
@@ -1296,7 +1538,11 @@ document.addEventListener("click", (e) => {
       if (!muted) initSound();
     }
     btn.outerHTML = soundButton();
-    if (!muted) tone(740, 0.2);
+    if (muted) stopVoice();
+    else {
+      tone(740, 0.2);
+      if (!$(".title")) readPage();
+    }
     return;
   }
   if (key === "start") {
@@ -1308,6 +1554,8 @@ document.addEventListener("click", (e) => {
     initStage(1);
     return;
   }
+  if (ctx && !muted && ctx.state !== "running") initSound();
+  stopVoice();
   tone(620, 0.09, 0, 0.025);
   switch (key) {
     case "title":
@@ -1315,6 +1563,7 @@ document.addEventListener("click", (e) => {
       break;
     case "help":
       help();
+      if (ctx) readPage();
       break;
     case "close":
       closeModal();
@@ -1329,13 +1578,16 @@ document.addEventListener("click", (e) => {
     case "level":
     case "cam":
       station(key);
+      readPage();
       break;
     case "current":
     case "previous":
       cameraArt(key === "current" ? 0 : 1);
+      readPage();
       break;
     case "replay":
       cameraArt(0, "#river", true);
+      readLines([$("#cameraNote p")]);
       break;
     case "act":
     case "system":
