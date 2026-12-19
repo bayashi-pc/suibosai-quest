@@ -571,7 +571,7 @@ let helpAudio;
 const soundReady = new Promise((resolve) => {
   if (window.questAudio) return resolve(window.questAudio);
   const pack = document.createElement("script");
-  pack.src = "./soundtrack.js?v=2";
+  pack.src = "./soundtrack.js?v=3";
   pack.onload = () => resolve(window.questAudio);
   pack.onerror = () => resolve(null);
   document.head.append(pack);
@@ -667,9 +667,14 @@ function readLines(parts, group = "page", manual = false) {
   stopVoice();
   if (muted || (!manual && !voiceEnabled) || document.hidden) return;
   const ticket = voiceTicket;
-  let queue = parts
-    .filter(Boolean)
-    .map((item) => (typeof item === "string" ? { text: item } : { node: item, text: item.textContent.trim() }));
+  let queue = parts.filter(Boolean).map((item) =>
+    typeof item === "string"
+      ? { text: item }
+      : {
+          node: item,
+          text: item.dataset.spoken || item.textContent.trim(),
+        },
+  );
   if (!queue.length) return;
   playing = true;
   voiceGroup = group;
@@ -684,6 +689,18 @@ function readLines(parts, group = "page", manual = false) {
       return;
     }
     const { text, node } = part;
+    if (node?.matches(".real .tag") && voiceGroup !== "real") {
+      voiceGroup = "real";
+      updateVoiceUI();
+      // Leave readers in control if they have already scrolled into the action log.
+      const result = $(".result.win");
+      if (result && result.scrollTop === 0) {
+        $(".real").scrollIntoView({
+          block: "start",
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        });
+      }
+    }
     try {
       const pack = await soundReady;
       if (ticket !== voiceTicket) return;
@@ -735,7 +752,7 @@ function readLines(parts, group = "page", manual = false) {
   }
   next();
 }
-function readPage(manual = false, group = "page") {
+function readPage(manual = false, group = "page", announceStation = false) {
   const all = (selector) => [...document.querySelectorAll(selector)];
   let lines = [];
   if (!layer.hidden) {
@@ -748,8 +765,14 @@ function readPage(manual = false, group = "page") {
           (li) => li.querySelector("strong").textContent + "。" + li.querySelector("p").textContent,
         ),
       ];
-    } else if (group === "real") lines = ["リアルクエスト", ...all(".real h2,.real p")];
-    else lines = [$(".result>h2"), $(".score").firstChild.textContent.trim() + "点！", $(".result>p")];
+    } else {
+      const mission = all(".real .tag, .real h2, .real p, .real a");
+      if (group === "real") lines = mission;
+      else {
+        lines = [$(".result>h2"), $(".score").firstChild.textContent.trim() + "点！", $(".result>p")];
+        if (!manual) lines.push(...mission);
+      }
+    }
   } else if ($(".quest")) {
     lines = [$(".talk p"), $(".quest>.note"), "訓練です。", $(".alert strong"), "どうする？", ...all(".action")];
     if (manual) lines.unshift("ステージ" + g.id, $(".heading h2"));
@@ -763,7 +786,7 @@ function readPage(manual = false, group = "page") {
   } else if ($("#cameraNote")) {
     const prev = $('[data-act="previous"]').getAttribute("aria-pressed") === "true";
     lines = [$("#cameraNote p"), observation(prev ? 1 : 0), $("#view .note")];
-    if (manual) lines.unshift($(".feed span"));
+    if (manual || announceStation) lines.unshift($(".feed span"));
   }
   readLines(lines, group, manual);
 }
@@ -825,8 +848,10 @@ title();
 const stages = [
   {
     name: "ゲリラ豪雨と急増水",
-    river: "あおば川",
-    bridge: "朝日橋",
+    river: "都澄川",
+    reading: "みやすみがわ",
+    bridge: "星渡橋",
+    bridgeReading: "ほしわたりばし",
     step: 10,
     rain: [1, 2, 2, 4, 9, 17, 38, 56, 74, 92],
     level: [16, 17, 18, 19, 22, 28, 44, 61, 78, 100],
@@ -839,8 +864,10 @@ const stages = [
   },
   {
     name: "大型台風の接近",
-    river: "みなと川",
-    bridge: "夕凪橋",
+    river: "東雲川",
+    reading: "しののめがわ",
+    bridge: "月灯橋",
+    bridgeReading: "つきあかりばし",
     step: 30,
     rain: [4, 6, 8, 9, 12, 17, 26, 39, 44, 50, 57, 64, 72],
     level: [13, 15, 18, 21, 28, 36, 52, 68, 73, 77, 81, 86, 92],
@@ -960,7 +987,7 @@ function render() {
     avatar();
   }
   if (g.tab === "live") cameraArt(0);
-  readPage();
+  readPage(false, "page", g.tab === "live");
 }
 function heading(title, tag) {
   return `<div class="row heading"><div><div class="tag">${tag}</div><h2>${title}</h2></div>${voiceButton()}<button class="square" data-act="help" aria-label="遊び方">${icon("help")}</button></div>`;
@@ -981,8 +1008,8 @@ function quest() {
           : g.seen.live
             ? "すごい濁流だね。上流の雨量計も調べよう。"
             : g.turn
-              ? "雨が強くなってきた。あおば川の水位はどうなってる？"
-              : "急に雨が強くなったよ！ 近所のあおば川、大丈夫かな？";
+              ? `雨が強くなってきた。${stage().river}の水位はどうなってる？`
+              : `急に雨が強くなったよ！ 近所の${stage().river}、大丈夫かな？`;
     actions += g.ready
       ? action("go", "walk", "高台の指定避難所へ移動する")
       : action("prep", "bag", "避難の準備をする");
@@ -1163,7 +1190,7 @@ function systemView() {
   const ranks = ["平常", "50%水位", "80%水位（避難判断の目安）", "氾濫危険水位", "氾濫発生"];
   const chosen = [0, 50, 80, 90, 100].filter((v) => level >= v).length - 1;
   return `<section>${heading("水防災システム", "東京都水防災総合情報システム・模擬")}
-    <div class="row mapTitle"><b>${stage().river} 流域</b><small>観測所をタップ</small></div>
+    <div class="row mapTitle"><b><ruby>${stage().river}<rt>${stage().reading}</rt></ruby> 流域（架空）</b><small>観測所をタップ</small></div>
     <div class="map">
       <svg viewBox="0 0 360 194" preserveAspectRatio="none" width="100%" height="100%" aria-hidden="true">
         <defs><pattern id="road" width="47" height="36" patternUnits="userSpaceOnUse" patternTransform="rotate(-19)">
@@ -1221,7 +1248,7 @@ function liveView() {
     <div class="feed">
       <canvas id="river" width="240" height="144" aria-label="護岸の水位標と河川の流れ"></canvas>
       <b id="badge">● LIVE</b><time id="stamp"></time>
-      <span>${stage().river}　${stage().bridge}</span>
+      <span data-spoken="${stage().river}　${stage().bridge}"><ruby>${stage().river}<rt>${stage().reading}</rt></ruby>　<ruby>${stage().bridge}<rt>${stage().bridgeReading}</rt></ruby></span>
     </div>
     <div class="switch"><button data-act="previous" aria-pressed="false">${stage().step}分前</button><button data-act="replay" aria-pressed="false">${icon("play", 15)}変化を再生</button><button data-act="current" aria-pressed="true">現在</button></div>
     <div class="analysis" id="cameraNote"></div>
@@ -1470,7 +1497,7 @@ function realQuest() {
     ["東京都水防チャンネル", "YouTube ライブ配信", "https://www.youtube.com/@TokyoSuibou/streams"],
   ];
   return `<section class="real"><div class="row"><div class="tag">リアルクエスト</div>${voiceButton("real")}</div><h2>あなたの街の観測所を確認しよう</h2><p>今のうちに、自宅の近くの雨量計・水位計と河川カメラを探してみよう。</p>
-  ${links.map(([a, b, url]) => `<a href="${url}" target="_blank" rel="noopener noreferrer"><span>${a}<small>${b}</small></span>${icon("external", 19)}</a>`).join("")}
+  ${links.map(([a, b, url]) => `<a data-spoken="${a}、${b}" href="${url}" target="_blank" rel="noopener noreferrer"><span>${a}<small>${b}</small></span>${icon("external", 19)}</a>`).join("")}
   <p class="note">公式サイトを新しいタブで開きます。ゲーム内の地名・観測値・映像は架空です。実際の避難先と経路は自治体のハザードマップで確認してください。</p></section>`;
 }
 function report(result) {
@@ -1500,6 +1527,7 @@ function finish(ok, name, reason) {
   readPage();
 }
 document.addEventListener("click", (e) => {
+  if (e.target.closest(".real a")) stopVoice();
   const btn = e.target.closest("button[data-act]");
   if (!btn) return;
   const key = btn.dataset.act;

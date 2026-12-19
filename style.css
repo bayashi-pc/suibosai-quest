@@ -870,6 +870,15 @@ nav span {
   margin: 10px 0;
   line-height: 1.5;
 }
+.real a.voicing {
+  border-color: var(--blue);
+  box-shadow: inset 3px 0 var(--blue);
+}
+.mapTitle rt,
+.feed rt {
+  font-size: 11px;
+  color: var(--muted);
+}
 .real small {
   display: block;
   color: var(--blue);
