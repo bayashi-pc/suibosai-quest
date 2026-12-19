@@ -8,27 +8,15 @@ const paths = {
   stop: "M6 6h12v12H6z",
   sound: "M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8m3-11q7 7 0 14",
   mute: "M3 9h4l5-5v16l-5-5H3z M16 9l6 6m0-6-6 6",
-  book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M5 9l4 1m6 0 4-1",
   play: "M4 2h4v2h3v2h3v2h3v2h3v4h-3v2h-3v2h-3v2H8v2H4z",
-  rain: "M6 14a4 4 0 0 1 0-8 6 6 0 0 1 11 1 4 4 0 0 1 1 8M9 13l-2 5m7-5-3 8m6-4-1 3",
-  water: "M2 9q2 2 5 0t5 0 5 0 5 0M2 14q2 2 5 0t5 0 5 0 5 0M2 19q2 2 5 0t5 0 5 0 5 0",
   camera: "M2 6h13v12H2zM15 10l7-4v12l-7-4z",
-  time: "M12 3a9 9 0 1 0 .01 0M12 7v5l3 2",
   bolt: "M14 2 4 14h7l-1 8 10-13h-7z",
-  warn: "M12 2 1.5 21h21zM12 9v5m0 3v.2",
   map: "m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6 3V5",
-  flag: "M5 22V3c5-3 9 4 15 0v11c-6 4-10-3-15 0",
-  bag: "M9 5V2h6v3M4 20V10a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v10q0 2-2 2H6q-2 0-2-2M8 21v-7h8v7M10 9h4",
-  home: "M2 11l10-9 10 9M5 9v12h5v-7h4v7h5V9",
-  walk: "M14 5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 1 0 0 3M6 12l2-4 5-1-2 7 4 3v5M12 9l4 3h4M10 14l-2 5-4 2",
-  up: "M2 21h7v-5h6v-5h6V5M4 12l9-9m-7 0h7v7",
-  call: "M4 3h5l1 5-3 2q2 5 7 7l2-3 5 1v5c-1 5-21-2-17-17z",
   next: "m9 6 6 6-6 6",
   close: "M5 5l14 14M5 19 19 5",
   check: "M4 12l5 5L20 6",
   external: "M13 3h8v8m0-8L10 14m0-9H3v16h16v-7",
   help: "M12 2a10 10 0 1 0 .01 0M9 9a3 3 0 1 1 5 2l-2 2v1m0 3v.2",
-  trophy: "M6 3h12v6q0 7-6 7T6 9zM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 4v5m-5 0h10",
 };
 function icon(id, size = 23) {
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${id === "play" || id === "stop" ? "currentColor" : "none"}" stroke="currentColor" stroke-width="${id === "play" ? 0 : 2}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[id]}"/></svg>`;
@@ -50,7 +38,8 @@ function drawing(canvas) {
     for (let i = 0; i <= n; i++) r(x + ((u - x) * i) / n, y + ((v - y) * i) / n, w, w, color);
   }
   function poly(points, color) {
-    for (let i = 2; i < points.length; i += 2) line(points[i - 2], points[i - 1], points[i], points[i + 1], color);
+    for (let i = 2; i < points.length; i += 2)
+      line(points[i - 2], points[i - 1], points[i], points[i + 1], color);
   }
   function grad(y, h, ...colors) {
     const g = c.createLinearGradient(0, y, 0, y + h);
@@ -71,6 +60,465 @@ function buffer(w, h) {
   b.height = h;
   return b;
 }
+
+// Clouds sit behind the city. Draw layers in stepped banks for a 16-bit skyline.
+function cloudBanks(p, width) {
+  const rand = seed(291);
+  for (const [height, shadow, light] of [
+    [219, "#5a5ca0", "#8d79c6"],
+    [193, "#384880", "#6e72bc"],
+    [162, "#223a78", "#4b60ad"],
+    [129, "#162d67", "#244888"],
+  ]) {
+    const edge = [];
+    for (let x = 0; x < width; x += 2) {
+      const y = Math.round(
+        height +
+          16 * Math.cos(x * 0.02 + height) +
+          9 * Math.sin(x * 0.053 + height) +
+          3 * Math.cos(x * 0.14) +
+          rand(3),
+      );
+      edge.push(y);
+      p.r(x, 0, 2, y, shadow);
+      p.r(x, y, 2, rand(3) + 1, light);
+      if (!rand(6)) p.r(x, y + 5, rand(14), 1, light);
+    }
+    for (let i = 0; i < 120; i++) {
+      const x = rand(width);
+      p.r(x, edge[Math.floor(x / 2)] - rand(21), rand(15), 1, light + "55");
+    }
+  }
+}
+function confetti() {
+  const rand = seed(70);
+  return `<div class="confetti" aria-hidden="true">${Array.from({ length: 28 }, (_, i) => {
+    const x = rand(43),
+      y = rand(82);
+    const style =
+      "left:" +
+      (i % 2 ? x : 98 - x) +
+      "%;top:" +
+      y +
+      "%;background:" +
+      ["#ffce38", "#ff675b", "#37d9ff", "#77ffbf"][rand(4)] +
+      ";animation-delay:-" +
+      rand(40) / 10 +
+      "s";
+    return `<i style="${style}"></i>`;
+  }).join("")}</div>`;
+}
+function shimmer(p, t) {
+  for (const [x, y, s] of [
+    [114, 265, 5],
+    [135, 299, 3],
+    [185, 264, 4],
+    [58, 277, 4],
+    [93, 288, 3],
+    [162, 312, 3],
+    [36, 299, 3],
+    [198, 285, 4],
+  ]) {
+    const m = Math.round(s * Math.max(0, Math.sin(2.7 * t + x)) ** 6);
+    if (m < 1) continue;
+    p.glow(x, y, 4 * m, "#b2edff7a");
+    p.r(x - m, y, 2 * m + 1, 1, "#c2fcff");
+    p.r(x, y - m, 1, 2 * m + 1, "#fffdef");
+  }
+}
+
+// Shared 20-pixel equipment and status sprites. Cache paths by palette so the
+// controls scale cleanly on Retina screens without requests for external art.
+const tiles = new Map();
+function tile(name, size = 32) {
+  if (!tiles.has(name)) {
+    const pixels = Array.from({ length: 20 }, () => Array(20).fill(""));
+    const k = "#091735",
+      w = "#fffde1",
+      h = "#fff794",
+      y = "#ffca27",
+      o = "#f0781d",
+      b = "#984126",
+      a = "#8df9ff",
+      t = "#1bbedf",
+      u = "#2379d6",
+      d = "#22467f",
+      g = "#30db9c",
+      v = "#129772",
+      p = "#ff5254",
+      l = "#a7c1ed",
+      f = "#e1462c";
+    const set = (x, j, col) => {
+      if (pixels[j] && x >= 0 && x < 20) pixels[j][x] = col;
+    };
+    const rect = (x, j, width, height, col) => {
+      for (let n = 0; n < height; n++) for (let i = 0; i < width; i++) set(x + i, j + n, col);
+    };
+    const box = (x, j, m, n, col) => {
+      rect(x + 1, j, m - 2, n, col);
+      rect(x, j + 1, m, n - 2, col);
+    };
+    const disc = (x, j, r, col) => {
+      for (let i = -r; i <= r; i++) {
+        let q = Math.round(Math.sqrt(r * r - i * i));
+        rect(x - q, j + i, q * 2 + 1, 1, col);
+      }
+    };
+    const cross = (x, j, col) => {
+      rect(x - 2, j, 5, 1, col);
+      rect(x, j - 2, 1, 5, col);
+    };
+    switch (name) {
+      case "bag":
+        box(7, 1, 6, 5, h);
+        rect(8, 2, 4, 3, k);
+        box(1, 9, 18, 9, b);
+        rect(1, 10, 18, 3, y);
+        box(3, 4, 14, 15, b);
+        box(3, 3, 14, 14, o);
+        box(4, 3, 12, 12, y);
+        box(4, 4, 12, 6, o);
+        box(4, 3, 12, 5, y);
+        rect(6, 3, 8, 1, h);
+        rect(5, 4, 2, 1, w);
+        rect(8, 7, 4, 3, b);
+        rect(9, 7, 2, 2, w);
+        box(5, 11, 10, 7, b);
+        box(6, 11, 8, 6, f);
+        rect(6, 11, 8, 1, "#ff9460");
+        rect(9, 12, 2, 5, w);
+        rect(7, 14, 6, 1, w);
+        break;
+      case "time":
+        disc(10, 10, 8, o);
+        disc(10, 9, 8, y);
+        disc(10, 9, 7, h);
+        disc(10, 9, 6, d);
+        disc(10, 9, 5, w);
+        rect(9, 5, 2, 6, k);
+        rect(11, 9, 2, 2, k);
+        rect(13, 10, 1, 2, k);
+        rect(9, 9, 2, 2, p);
+        break;
+      case "rain":
+        box(2, 6, 16, 6, u);
+        box(1, 6, 17, 5, l);
+        box(5, 2, 9, 8, l);
+        box(6, 2, 7, 6, w);
+        box(3, 5, 8, 4, w);
+        box(11, 5, 6, 4, w);
+        rect(2, 8, 14, 1, w);
+        for (let x of [4, 9, 14]) {
+          rect(x + 1, 13, 2, 2, a);
+          rect(x, 15, 2, 2, t);
+          rect(x - 1, 17, 2, 1, u);
+        }
+        break;
+      case "flag":
+        rect(3, 2, 2, 16, l);
+        rect(3, 2, 1, 16, w);
+        box(2, 1, 4, 3, y);
+        rect(5, 3, 8, 9, "#b73748");
+        rect(5, 3, 7, 7, p);
+        rect(5, 3, 7, 1, "#ffae65");
+        rect(12, 5, 6, 8, "#b72c42");
+        rect(13, 5, 5, 6, p);
+        rect(17, 7, 1, 2, k);
+        cross(8, 6, h);
+        rect(2, 17, 5, 1, l);
+        break;
+      case "map":
+        for (let i = 1; i < 19; i++) {
+          const j =
+            i < 7 ? 4 - Math.floor(i / 2) : i < 13 ? 1 + Math.floor((i - 7) / 2) : 4 - Math.floor((i - 13) / 2);
+          rect(i, j, 1, 14, i < 7 ? h : i < 13 ? o : y);
+          rect(i, j, 1, 12, i < 7 ? w : i < 13 ? "#f8d687" : h);
+          rect(i, j + 2, 1, 4, i < 7 ? g : v);
+          rect(i, 8 + Math.round(2 * Math.sin(i / 3)), 1, 3, i < 7 ? t : u);
+        }
+        box(10, 2, 7, 6, f);
+        box(11, 1, 5, 6, p);
+        rect(12, 7, 3, 2, f);
+        rect(13, 9, 1, 1, f);
+        rect(12, 3, 3, 2, w);
+        break;
+      case "camera":
+        box(3, 3, 10, 4, l);
+        rect(5, 2, 6, 1, w);
+        box(1, 5, 13, 11, d);
+        box(1, 5, 13, 9, u);
+        rect(2, 5, 11, 2, a);
+        rect(2, 7, 11, 1, t);
+        rect(3, 8, 4, 3, k);
+        rect(4, 8, 2, 2, p);
+        rect(9, 10, 3, 1, a);
+        rect(9, 12, 3, 1, a);
+        for (let i = 0; i < 4; i++) rect(15 + i, 8 - i, 1, 5 + 2 * i, [l, u, t, a][i]);
+        rect(5, 15, 5, 2, l);
+        rect(3, 17, 9, 1, w);
+        break;
+      case "chart":
+      case "wave":
+        box(1, 2, 18, 16, d);
+        box(1, 2, 18, 14, a);
+        rect(2, 3, 16, 12, k);
+        rect(3, 4, 14, 10, d);
+        rect(4, 5, 1, 8, l);
+        rect(4, 13, 12, 1, l);
+        if (name === "chart") {
+          for (let i = 0; i < 4; i++) rect(6 + i * 3, 11 - i * 2, 2, 2 + 2 * i, [t, g, y, p][i]);
+        } else {
+          for (let i = 0; i < 11; i++) {
+            let z = 10 - Math.floor((i * i) / 16);
+            rect(5 + i, z, 1, 2, a);
+            rect(5 + i, z + 2, 1, 11 - z, u);
+          }
+          rect(14, 4, 3, 3, y);
+        }
+        break;
+      case "water":
+        for (let x = 1; x < 19; x++) {
+          let z = Math.round(Math.sin(x * 0.8));
+          rect(x, 12 + z, 1, 6 - z, u);
+          rect(x, 12 + z, 1, 1, a);
+          rect(x, 15 + z, 1, 1, t);
+        }
+        for (let x = 1; x < 19; x++) {
+          let z = Math.round(6 - 3 * Math.sin(((x - 1) * Math.PI) / 17));
+          rect(x, z, 1, 2, p);
+          rect(x, z, 1, 1, h);
+          if (x % 3 === 0) rect(x, z + 2, 1, 8 - z, f);
+        }
+        rect(1, 9, 18, 2, o);
+        rect(1, 9, 18, 1, h);
+        for (let x of [2, 15]) rect(x, 11, 3, 3, l);
+        break;
+      case "home":
+      case "up":
+        rect(4, 9, 12, 9, o);
+        rect(5, 9, 10, 8, h);
+        rect(8, 12, 4, 6, b);
+        rect(12, 4, 3, 4, b);
+        for (let i = 0; i < 8; i++) {
+          rect(9 - i, 2 + i, 2 + 2 * i, 2, f);
+          rect(9 - i, 2 + i, 1, 2, "#ff9b64");
+          if (i > 2) rect(12 - i, 3 + i, 2 * (i - 2), 1, h);
+        }
+        if (name === "up") {
+          rect(14, 6, 4, 11, v);
+          for (let i = 0; i < 5; i++) rect(15 - i, 2 + i, 2 + 2 * i, 1, g);
+          rect(15, 7, 2, 9, g);
+        }
+        break;
+      case "walk":
+        rect(4, 4, 6, 9, o);
+        rect(5, 3, 4, 2, h);
+        rect(5, 6, 4, 2, y);
+        rect(9, 6, 6, 6, y);
+        box(9, 1, 7, 7, o);
+        box(9, 1, 7, 5, y);
+        rect(12, 4, 4, 3, w);
+        rect(14, 4, 1, 2, k);
+        rect(15, 9, 4, 2, h);
+        rect(9, 12, 5, 2, l);
+        rect(7, 13, 4, 2, l);
+        rect(4, 15, 5, 2, l);
+        rect(3, 14, 2, 4, o);
+        rect(13, 13, 3, 4, l);
+        rect(13, 17, 5, 2, o);
+        break;
+      case "call":
+        box(4, 1, 12, 18, l);
+        box(4, 1, 11, 17, w);
+        rect(5, 3, 9, 12, u);
+        rect(6, 4, 7, 10, t);
+        rect(9, 16, 2, 1, d);
+        box(8, 5, 3, 4, w);
+        box(10, 10, 3, 3, w);
+        rect(8, 9, 2, 2, w);
+        rect(9, 10, 2, 2, w);
+        cross(16, 4, y);
+        break;
+      case "trophy":
+        box(1, 3, 18, 7, o);
+        rect(2, 4, 16, 4, k);
+        box(4, 2, 12, 9, o);
+        box(5, 2, 10, 10, y);
+        rect(4, 2, 12, 2, h);
+        rect(5, 2, 6, 1, w);
+        rect(6, 4, 1, 5, h);
+        rect(8, 12, 4, 3, o);
+        rect(9, 12, 1, 3, h);
+        rect(6, 15, 8, 1, y);
+        box(4, 16, 12, 3, b);
+        rect(7, 16, 6, 2, h);
+        cross(10, 7, w);
+        break;
+      case "warn":
+        for (let i = 0; i < 15; i++) {
+          let z = Math.floor(i * 0.57);
+          rect(9 - z, 2 + i, 2 + z * 2, 1, o);
+          if (i > 1 && i < 14) rect(10 - z, 2 + i, 2 * z, 1, y);
+        }
+        rect(9, 7, 2, 5, k);
+        rect(9, 13, 2, 2, k);
+        break;
+      case "book":
+        for (let i = 0; i < 2; i++) {
+          box(1 + i * 9, 4, 9, 13, u);
+          box(2 + i * 8, 3, 8, 12, i ? h : w);
+          for (let z = 0; z < 3; z++) rect(3 + i * 9, 6 + z * 3, 5, 1, i ? o : l);
+        }
+        rect(9, 4, 1, 11, o);
+        break;
+    }
+    const colors = {};
+    pixels.forEach((row, j) =>
+      row.forEach((col, x) => {
+        if (!col && [pixels[j - 1]?.[x], pixels[j + 1]?.[x], row[x - 1], row[x + 1]].some(Boolean)) col = k;
+        if (col) colors[col] = (colors[col] || "") + "M" + x + " " + j + "h1v1h-1z";
+      }),
+    );
+    tiles.set(
+      name,
+      Object.entries(colors)
+        .map(([col, path]) => `<path fill="${col}" d="${path}"/>`)
+        .join(""),
+    );
+  }
+  return `<svg aria-hidden="true" class="tile" width="${size}" height="${size}" viewBox="0 0 20 20" shape-rendering="crispEdges">${tiles.get(name)}</svg>`;
+}
+
+// Bird's-eye pixel map. The river and bridge follow the observation markers.
+function district() {
+  const c = $("#district"),
+    { r, grad } = drawing(c),
+    rand = seed(11 + g.id);
+  grad(0, 108, "#83d6a6", "#54ae86");
+  const river = (x) =>
+    g.id === 1
+      ? 56 + Math.round(16 * Math.sin(x * 0.039 - 0.35))
+      : 51 + Math.round(14 * Math.sin(x * 0.035 + 3));
+  for (let x = 0; x < 224; x++) {
+    const y = river(x);
+    r(x, y - 17, 1, 35, "#e2dbab");
+    r(x, y - 15, 1, 31, "#5d8a9a");
+    r(x, y - 13, 1, 28, "#7cf4ff");
+    r(x, y - 12, 1, 25, "#29c3ee");
+    r(x, y - 10, 1, 20, "#218fe1");
+    if (!rand(3)) r(x, y - 9 + rand(19), rand(5) + 1, 1, rand(2) ? "#7fdaf9" : "#247bc8");
+  }
+  for (let x of g.id === 1 ? [54, 168] : [63, 163]) {
+    let j = river(x) - 21;
+    r(x - 2, j, 17, 43, "#41607a");
+    r(x, j, 13, 43, "#fff3c2");
+    r(x + 2, j, 9, 43, "#8794a6");
+    for (let z = 0; z < 42; z += 6) r(x + 6, j + z, 1, 3, warm);
+  }
+  for (let x = -6; x < 230; x += 26) {
+    for (let z = 0; z < 2; z++) {
+      let y = river(x + 13) + (z ? 24 : -24),
+        h = z ? 108 - y : y;
+      r(x, z ? y : 0, 24, h, "#c3d4bd");
+      r(x + 2, z ? y + 2 : 0, 20, h - 2, "#a1bbac");
+      for (let yy = z ? y + 7 : 8; yy < (z ? 111 : y - 3); yy += 14) {
+        for (let x0 = x + 1; x0 < x + 21; x0 += 11) {
+          let roof = ["#416ea5", "#5982b2", "#ec7763", "#47859c", "#699ac3"][rand(5)];
+          if (!rand(5)) {
+            tree(x0, yy);
+            continue;
+          }
+          r(x0 + 1, yy, 10, 7, "#788fa0");
+          r(x0, yy - 2, 9, 8, "#fff2cf");
+          r(x0 - 1, yy - 4, 11, 5, roof);
+          r(x0, yy - 5, 9, 1, "#d8e9ee");
+          r(x0 + 1, yy + 2, 2, 2, "#416181");
+          r(x0 + 5, yy + 2, 2, 2, "#416181");
+        }
+      }
+    }
+  }
+  function tree(x, y) {
+    r(x + 3, y, 2, 5, "#695047");
+    r(x, y - 2, 8, 5, "#126759");
+    r(x + 1, y - 5, 6, 6, "#239966");
+    r(x + 2, y - 6, 4, 3, "#8ae55c");
+  }
+  for (let i = 0; i < 54; i++) {
+    const x = rand(224);
+    if (Math.abs(x - 51) > 12 && Math.abs(x - 161) > 12) tree(x, river(x) + (i % 2 ? 21 : -21) + rand(6) - 3);
+  }
+}
+const warm = "#fff8ba";
+function trend(key) {
+  const pts = Array.from({ length: 7 }, (_, i) => [2 + i * 9, 32 - value(key, 6 - i) * 0.31])
+    .map(([x, y]) => x + "," + y)
+    .join(" ");
+  return `<svg class="trend" aria-hidden="true" viewBox="0 0 60 36"><polygon points="2,34 ${pts} 56,34" fill="currentColor" opacity=".19"/><polyline points="${pts}" stroke="currentColor" stroke-width="3" fill="none"/><circle cx="56" cy="${32 - value(key) * 0.31}" fill="#ffdf56" r="3"/></svg>`;
+}
+// Extend the riverside panorama into the margins on large screens.
+function backdrop() {
+  const canvas = $("#panorama");
+  if (!canvas || innerWidth < 500 || canvas.dataset.ready) return;
+  canvas.dataset.ready = "true";
+  const { r, grad, glow, line, c } = drawing(canvas),
+    rand = seed(87);
+  grad(0, 330, "#040e2e", "#122d6c", "#2984ce", "#9c9cef", "#fc9387");
+  for (let i = 0; i < 620; i++) {
+    const x = rand(780),
+      y = rand(239);
+    r(x, y, rand(2) + 1, 1, "#a5e4ff99");
+    if (i % 20 === 0) glow(x, y, 5, "#88dbffbb");
+  }
+  cloudBanks(drawing(canvas), 780);
+  for (let i = 0; i < 2; i++) {
+    for (let x = 0; x < 780;) {
+      let w = 10 + rand(24),
+        h = 17 + rand(88) + i * rand(34),
+        y = 324 - h;
+      r(x, y, w, h, i ? "#07163c" : "#153878");
+      r(x + 3, y - 5, w / 2, 6, i ? "#07163c" : "#153878");
+      r(x, y, 2, h, "#214991");
+      if (!rand(3)) {
+        r(x + 4, y - 16, 1, 14, "#0c214a");
+        r(x + 4, y - 16, 1, 2, "#ff7e58");
+        glow(x + 4, y - 16, 5, "#ff374885");
+      }
+      for (let j = 3; j < h; j += 5)
+        for (let a = 4; a < w - 2; a += 5)
+          r(x + a, y + j, 3, 2, ["#467bcc", "#ffb362", "#78deff", "#0a2e62", "#284990"][rand(5)]);
+      x += w + 2;
+    }
+  }
+  grad(324, 156, "#2888cf", "#143676", "#061435");
+  for (let i = 0; i < 4500; i++) {
+    let x = rand(780),
+      y = rand(156);
+    r(x, 324 + y, rand(14), 1, ["#6be0ff67", "#fba5a576", "#183263", "#0a214a"][rand(4)]);
+  }
+  for (let x = 0; x < 780; x += 8 + rand(15)) {
+    const col = ["#80e7ff", "#f6836c", "#ffbe68", "#9eadff"][rand(4)];
+    for (let j = 0; j < 65 + rand(40); j += 2)
+      r(x + rand(8) - 3, 329 + j, 2 + rand(7), 1, col + (j < 40 ? "85" : "50"));
+  }
+  for (let x = -23; x < 780; x += 149) {
+    for (let n = 0; n < 149; n++) {
+      const y = 329 - 36 * Math.sin((n * Math.PI) / 149);
+      r(n + x, y, 1, 5, "#091a40");
+      r(n + x, y, 1, 1, "#4e98e1");
+      if (n % 10 === 0) r(x + n, y, 1, 331 - y, "#091a40");
+    }
+    r(x - 6, 324, 14, 21, "#071438");
+  }
+  r(0, 327, 780, 8, "#081333");
+  for (let i = 0; i < 780; i += 18) {
+    glow(i, 326, 9, "#ff9f4888");
+    r(i, 325, 3, 2, "#fff8ba");
+  }
+  rain(drawing(canvas), 2, 780, 480, 940, 22);
+}
+backdrop();
+window.addEventListener("resize", backdrop);
 
 // Block lettering is built on a pixel grid so the logo needs no font download.
 function drawLogo() {
@@ -306,9 +754,9 @@ function cityArt() {
             k,
             2,
             2,
-            (back ? ["#72cbef", "#519ccf", "#ffc894"] : ["#26477c", "#64caff", "#ffe497", "#173568", "#ffad59"])[
-              rand(back ? 3 : 5)
-            ],
+            (back
+              ? ["#72cbef", "#519ccf", "#ffc894"]
+              : ["#26477c", "#64caff", "#ffe497", "#173568", "#ffad59"])[rand(back ? 3 : 5)],
           );
         }
       x += w + rand(3);
@@ -398,7 +846,8 @@ function cityArt() {
     r(x, y, w, 74, dark);
     r(x - 1, y, w + 2, 2, "#315785");
     for (let k = y + 6; k < 279; k += 8)
-      for (let a = 2; a < w - 2; a += 5) r(x + a, k, 3, 4, ["#2368a4", "#10254c", "#ffce6b", "#123268"][rand(4)]);
+      for (let a = 2; a < w - 2; a += 5)
+        r(x + a, k, 3, 4, ["#2368a4", "#10254c", "#ffce6b", "#123268"][rand(4)]);
   }
   for (let j = 0; j < 5; j++)
     for (let x = 0; x < 240; x++) {
@@ -413,7 +862,13 @@ function cityArt() {
   }
   r(0, 356, 240, 124, dark);
   for (let i = 0; i < 600; i++)
-    r(rand(240), 356 + rand(74), rand(17), rand(3), ["#18529a", "#112f66", "#41bce8", "#0c3073"][rand(4)] + "99");
+    r(
+      rand(240),
+      356 + rand(74),
+      rand(17),
+      rand(3),
+      ["#18529a", "#112f66", "#41bce8", "#0c3073"][rand(4)] + "99",
+    );
   for (let x = -15; x < 265; x += 38) line(x, 357, x * 1.9 - 86, 421, dark, 2);
   for (let y of [363, 375, 392]) r(0, y, 240, 2, dark);
   for (let x = 0; x < 240; x += 13) r(x, 321, 2, 38, dark);
@@ -496,11 +951,13 @@ function rain(p, t, w, h, count, speed) {
 let animation;
 function loop(canvas, paint) {
   cancelAnimationFrame(animation);
+  const still =
+    matchMedia("(prefers-reduced-motion: reduce)").matches && canvas.id !== "river" && canvas.id !== "preview";
   let prev = -100;
   function frame(now) {
     if (!canvas.isConnected) return;
     if (now - prev >= 42) {
-      if (paint(now / 1000) === false) return;
+      if (paint(still ? 1 : now / 1000) === false || still) return;
       prev = now;
     }
     animation = requestAnimationFrame(frame);
@@ -519,25 +976,40 @@ function titleArt() {
     for (let i = 0; i < 105; i++) {
       let x = 54 + random(136),
         y = 279 + random(41);
-      r(x + Math.sin(t * 4 + i) * 3, y, random(7) + 1, 1, Math.sin(t * 5 + i) > 0.2 ? "#96f6ffb0" : "#09295988");
+      r(
+        x + Math.sin(t * 4 + i) * 3,
+        y,
+        random(7) + 1,
+        1,
+        Math.sin(t * 5 + i) > 0.2 ? "#96f6ffb0" : "#09295988",
+      );
     }
+    shimmer(p, t);
     glow(169, 176, 5, "#ff5743" + (t % 2 < 1 ? "ee" : "66"));
     rain(p, t, 240, 480, 336, 28);
     r(40, 372, 67, 3, "#040d2a");
     r(48, 375, 50, 2, "#09142e");
-    sprite(r, traveler, 39, 280, 2, {
-      k: "#070f2b",
-      h: "#ffea60",
-      w: "#ffffc7",
-      y: "#ffc518",
-      o: "#ee8213",
-      b: "#a44416",
-      s: "#416091",
-      d: "#162349",
-      p: "#8a2f21",
-      a: "#e8551e",
-      c: "#ff9635",
-    });
+    const breath = Math.sin(t * 2.3) > 0 ? 1 : 0;
+    sprite(
+      (x, y, w, h, color) => r(x, y < 323 ? y - breath : y, w, y === 322 ? h + breath : h, color),
+      traveler,
+      39,
+      280,
+      2,
+      {
+        k: "#070f2b",
+        h: "#ffea60",
+        w: "#ffffc7",
+        y: "#ffc518",
+        o: "#ee8213",
+        b: "#a44416",
+        s: "#416091",
+        d: "#162349",
+        p: "#8a2f21",
+        a: "#e8551e",
+        c: "#ff9635",
+      },
+    );
     for (let i = 0; i < 16; i++) {
       let x = random(240),
         y = 359 + random(24),
@@ -639,7 +1111,9 @@ function updateVoiceUI() {
     const on = playing && voiceGroup === b.dataset.group && (layer.hidden || layer.contains(b));
     b.classList.toggle("on", on);
     b.setAttribute("aria-label", on ? "読み上げを止める" : "音声を再生");
-    b.innerHTML = icon(on ? "stop" : "voice", 23);
+    b.innerHTML = on
+      ? icon("stop", 21) + '<span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
+      : icon("voice", 23);
   });
 }
 function stopVoice() {
@@ -774,7 +1248,14 @@ function readPage(manual = false, group = "page", announceStation = false) {
       }
     }
   } else if ($(".quest")) {
-    lines = [$(".talk p"), $(".quest>.note"), "訓練です。", $(".alert strong"), "どうする？", ...all(".action")];
+    lines = [
+      $(".talk p"),
+      $(".quest>.note"),
+      "訓練です。",
+      $(".alert strong"),
+      "どうする？",
+      ...all(".action"),
+    ];
     if (manual) lines.unshift("ステージ" + g.id, $(".heading h2"));
   } else if ($(".map")) {
     lines = ["水防災システム。地図で雨量計、水位計、カメラを選んでね。", observation(0)];
@@ -836,9 +1317,9 @@ function title() {
     <canvas id="sky" width="240" height="480" aria-hidden="true"></canvas>
     <div class="tools">${settingsButton()}${soundButton()}</div>
     <h1 class="brand"><span class="sr">水防災クエスト</span><canvas id="logo" width="240" height="104" aria-hidden="true"></canvas>
-    <span class="subtitle">東京リバー・サバイバル</span></h1>
-    <div class="titleActions"><button class="primary start" data-act="start">${icon("play", 24)}クエスト開始</button>
-    <button class="how" data-act="help">${icon("book", 22)}遊び方</button></div>
+    <span class="subtitle"><i></i>東京リバー・サバイバル<i></i></span></h1>
+    <div class="titleActions"><button class="primary start" data-act="start"><i></i>クエスト開始<i></i></button>
+    <button class="how" data-act="help">${tile("book", 27)}遊び方</button></div>
     </section>`;
   titleArt();
 }
@@ -973,19 +1454,19 @@ function render() {
   ];
   screenBox.innerHTML = `<div class="game">
     <header>
-      <div class="row status"><b class="clock">${icon("time", 20)}${time}</b>
-      <b>${icon("rain")}${value("rain")}<small>mm/h</small></b>
+      <div class="row status"><b class="clock">${tile("time", 26)}${time}</b>
+      <b>${tile("rain", 30)}${value("rain")}<small>mm/h</small></b>
       <b class="ap" aria-label="残り${g.ap} AP">AP ${[1, 2, 3].map((i) => `<i class="${i <= g.ap ? "charged" : ""}"></i>`).join("")}</b>
       ${soundButton()}</div>
-      <div class="alert ${alert ? "danger" : ""}">${icon("warn", 18)}<strong>${weather}${alert ? " ・ " + alert : ""}</strong><small>訓練</small></div>
+      <div class="alert ${alert ? "danger" : ""}">${tile("warn", 22)}<strong>${weather}${alert ? " ・ " + alert : ""}</strong><small>訓練</small></div>
     </header>
     <main id="view" tabindex="-1">${g.tab === "act" ? quest() : g.tab === "system" ? systemView() : liveView()}</main>
-    <nav>${tabs.map(([key, id, label]) => `<button data-act="${key}" aria-current="${key === g.tab ? "page" : "false"}"><span>${icon(id, 25)}${g.news.includes(key) ? '<i class="dot" aria-label="更新あり"></i>' : ""}</span>${label}</button>`).join("")}</nav>
+    <nav>${tabs.map(([key, id, label]) => `<button data-act="${key}" aria-current="${key === g.tab ? "page" : "false"}"><span>${tile(id, 34)}${g.news.includes(key) ? '<i class="dot" aria-label="更新あり">!</i>' : ""}</span>${label}</button>`).join("")}</nav>
   </div>`;
   if (g.tab === "act") {
     homeArt();
-    avatar();
   }
+  if (g.tab === "system") district();
   if (g.tab === "live") cameraArt(0);
   readPage(false, "page", g.tab === "live");
 }
@@ -993,7 +1474,7 @@ function heading(title, tag) {
   return `<div class="row heading"><div><div class="tag">${tag}</div><h2>${title}</h2></div>${voiceButton()}<button class="square" data-act="help" aria-label="遊び方">${icon("help")}</button></div>`;
 }
 function action(key, id, label) {
-  return `<button class="action" data-act="${key}"><span>${icon(id)}</span>${label}${icon("next", 19)}</button>`;
+  return `<button class="action" data-act="${key}"><span>${tile(id, 40)}</span>${label}<i aria-hidden="true"></i></button>`;
 }
 function quest() {
   let speech,
@@ -1036,62 +1517,135 @@ function quest() {
     ["live", "ライブ映像"],
   ];
   return `<section class="quest">
-    ${heading(stage().name, `STAGE 0${g.id} <span>/ 02</span>`)}
+    ${heading(stage().name, `<i></i>STAGE 0${g.id} <span>/ 02</span>`)}
     <div class="scene"><canvas id="room" width="208" height="86" role="img" aria-label="${night() ? "夜の冠水した道路" : "雨の降る街"}が見える自宅"></canvas>
-      <span>${icon("home", 16)}自宅・１階</span></div>
-    <div class="talk"><canvas id="face" width="24" height="24" aria-hidden="true"></canvas><div><b>ミナト</b><p>${speech}</p></div></div>
+      <span>${tile("home", 22)}自宅・１階</span></div>
+    <div class="talk"><canvas id="face" width="52" height="54" aria-hidden="true"></canvas><b>ミナト</b><p>${speech}</p></div>
     ${night() ? '<p class="note">自宅は家屋倒壊等氾濫想定区域外の頑丈な建物。３階は想定浸水深より高く、水・食料・薬の備蓄あり。</p>' : ""}
-    <div class="checks">${checklist.map(([key, name]) => `<button data-act="${key === "live" ? "live" : "system"}" class="${g.seen[key] ? "done" : ""}"><i>${g.seen[key] ? icon("check", 15) : ""}</i>${name}</button>`).join("")}</div>
-    <div class="commands"><div class="row"><h3>どうする？</h3><small>１行動 −1 AP</small></div>${actions}</div>
+    <div class="checks">${checklist.map(([key, name]) => `<button data-act="${key === "live" ? "live" : "system"}" class="${g.seen[key] ? "done" : ""}" aria-label="${name}（${g.seen[key] ? "確認済み" : "未確認"}）">${tile(key === "live" ? "camera" : key === "rain" ? "chart" : "wave", 28)}${name}<i>${g.seen[key] ? icon("check", 16) : ""}</i></button>`).join("")}</div>
+    <div class="commands"><div class="row"><h3><i></i>どうする？</h3><small>１行動 −1 AP</small></div>${actions}</div>
   </section>`;
 }
+// Minato's rain hood, fringe and expression are drawn at sprite resolution.
 function avatar() {
-  const { r } = drawing($("#face"));
-  sprite(
-    r,
+  const canvas = $("#face"),
+    { r, line, poly, c } = drawing(canvas);
+  const ink = "#110f32",
+    shade = "#753039",
+    y = "#ffbe15",
+    o = "#ed7011",
+    h = "#ffeb58",
+    w = "#fff8c5";
+  const ready = g.ready && !night(),
+    alert = night() || (g.turn > 0 && !ready);
+  function oval(x, y, rx, ry, color) {
+    for (let j = -ry; j <= ry; j++) {
+      const a = Math.round(rx * Math.sqrt(1 - (j / ry) ** 2));
+      r(x - a, y + j, a * 2 + 1, 1, color);
+    }
+  }
+  function shape(points, color) {
+    for (let y0 = 0; y0 < 54; y0++) {
+      const cut = [];
+      for (let i = 0; i < points.length; i += 2) {
+        let j = (i + 2) % points.length,
+          x = points[i],
+          y = points[i + 1],
+          u = points[j],
+          v = points[j + 1];
+        if ((y <= y0 && y0 < v) || (v <= y0 && y0 < y))
+          cut.push(Math.round(x + ((u - x) * (y0 - y)) / (v - y)));
+      }
+      cut.sort((a, b) => a - b);
+      for (let i = 0; i < cut.length; i += 2) r(cut[i], y0, cut[i + 1] - cut[i] + 1, 1, color);
+    }
+  }
+  oval(25, 27, 24, 26, ink);
+  oval(25, 26, 22, 24, o);
+  oval(25, 24, 22, 22, h);
+  oval(26, 25, 21, 21, y);
+  poly([7, 15, 11, 10, 16, 6, 22, 4, 30, 4, 37, 7], w, 2);
+  r(9, 9, 3, 1, w);
+  r(7, 13, 1, 3, w);
+  oval(26, 28, 20, 19, shade);
+  oval(27, 28, 19, 18, ink);
+  oval(26, 29, 17, 15, "#e98559");
+  oval(27, 30, 16, 13, "#ffd899");
+  oval(28, 30, 15, 12, "#ffe3af");
+  oval(27, 19, 17, 8, "#472543");
+  shape(
     [
-      "........kkkkkkkk........",
-      "......kkwwwwwhhhkk......",
-      ".....kwwhhhhhhyywwk.....",
-      "....kwhhyyyyyyyyyhwk....",
-      "...khhyyyyyyyyyyyyyhk...",
-      "..khyyookkkkkkkkooyyhk..",
-      "..kyyokkbbbbbbbbkkoyyk..",
-      ".khykbbaabbbbbbbbbkoyhk.",
-      ".kykbaabbbbabbbbabbbkyk.",
-      ".kykbbbbbkbsbksbksbbkyk.",
-      ".kykbbkbkssssskssskbkyo.",
-      ".kokbksssssssssssssbkok.",
-      ".kokbssskksssssskksskook",
-      ".kokbssskwsssssskwsskok.",
-      ".kokbssskksssssskksskok.",
-      ".kookspppsssskssssppskok.",
-      "..kokssssskssssksssskok..",
-      "...kokssssskkksssskok...",
-      "....kokksssssssskkok....",
-      "...kyyyokkkkkkkkoyyyk...",
-      "..kyyybboyykkyyobbyyyk..",
-      ".khyykbbbyywwyybbbkyyhk.",
-      ".kyyykbbbyykkyybbbkyyyk.",
-      ".kkkkkkkkkkkkkkkkkkkkkk.",
+      9, 21, 12, 17, 16, 20, 19, 18, 24, 18, 24, 21, 29, 15, 36, 16, 40, 20, 43, 19, 45, 26, 43, 31, 39, 23, 39,
+      26, 34, 22, 30, 26, 29, 22, 23, 27, 22, 22, 17, 26, 18, 23, 14, 28, 13, 33, 9, 30,
     ],
-    0,
-    0,
-    1,
-    {
-      k: "#07152d",
-      o: "#e58322",
-      h: "#ffeb7a",
-      y: "#ffc92f",
-      p: "#fb8e68",
-      w: "white",
-      b: "#422949",
-      s: "#ffddb0",
-      a: "#744456",
-    },
+    ink,
   );
+  shape(
+    [
+      11, 20, 17, 15, 26, 13, 35, 14, 42, 19, 42, 24, 37, 20, 37, 23, 33, 20, 31, 23, 30, 19, 24, 24, 24, 20,
+      19, 23, 20, 20, 14, 25, 12, 28,
+    ],
+    "#48233d",
+  );
+  poly([14, 19, 19, 15, 25, 14, 21, 17, 29, 15], "#864053", 2);
+  r(32, 16, 4, 2, "#864053");
+  r(36, 17, 2, 1, "#864053");
+  for (const x of [20, 35]) {
+    line(x - 2, x === 20 && !ready ? 28 : 26, x + 2, x === 20 || ready ? 26 : 28, "#672f34");
+    oval(x, 31, 2, 3, ink);
+    r(x - 1, 29, 2, 2, "#fff");
+    r(x, 33, 2, 1, "#944650");
+    r(x + (x < 25 ? -5 : 2), 35, 4, 2, "#ff916c");
+  }
+  if (ready) poly([25, 37, 27, 39, 30, 39, 32, 37], ink);
+  else {
+    oval(28, 38, alert ? 3 : 2, alert ? 2 : 1, ink);
+    r(27, 39, 3, 1, "#f06764");
+  }
+  // Rain jacket and straps.
+  oval(25, 57, 23, 15, ink);
+  oval(25, 57, 21, 13, y);
+  for (let i of [0, 1]) {
+    c.save();
+    if (i) {
+      c.translate(51, 0);
+      c.scale(-1, 1);
+    }
+    line(10, 46, 7, 54, ink, 6);
+    line(11, 46, 8, 54, "#9a3823", 4);
+    line(12, 46, 9, 54, o);
+    line(14, 42, 23, 48, ink, 4);
+    line(14, 41, 23, 47, o, 3);
+    line(14, 41, 23, 47, h);
+    c.restore();
+  }
+  r(25, 48, 2, 6, ink);
+  r(27, 48, 1, 6, h);
+  r(25, 49, 2, 2, w);
+  if (!ready) {
+    oval(8, 29, 2, 3, "#3596e7");
+    r(8, 24, 1, 6, "#92ffff");
+    r(7, 28, 2, 3, "#fff");
+  }
+  const base = c.getImageData(0, 0, 52, 54),
+    still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return (t) => {
+    if (still) return;
+    c.putImageData(base, 0, 0);
+    if (t % 3.8 < 0.13)
+      for (const x of [20, 35]) {
+        r(x - 2, 28, 5, 7, "#ffe3af");
+        r(x - 2, 31, 5, 1, ink);
+      }
+    if (!ready && playing && $(".talk p.voicing") && Math.sin(19 * t) > 0.2) {
+      r(26, 37, 5, 3, ink);
+      r(27, 39, 3, 1, "#ff7666");
+    }
+  };
 }
+
 function homeArt() {
+  const animateFace = avatar();
   const canvas = $("#room"),
     p = drawing(canvas),
     { r, grad, line, c, glow } = p;
@@ -1118,11 +1672,26 @@ function homeArt() {
     r(0, 57, 208, 16, "#16548a");
     for (let i = 0; i < 65; i++) r(random(208), 57 + random(14), random(8), 1, "#4d9cc5");
   }
+  // Reflected house lights and distant power lines in the rain.
+  for (let x = 30; x < 183; x++) {
+    const y = Math.round(10 + 10 * Math.sin((x - 21) / 58));
+    r(x, y, 1, 1, "#142555ad");
+    r(x, y + 3, 1, 1, "#142555ad");
+  }
+  for (let x of [76, 114, 152]) glow(x, 59, 16, "#ff9c604d");
+  if (dark) for (let i = 0; i < 85; i++) r(random(140) + 32, 59 + random(10), random(6), 1, "#ffd07877");
   const bg = buffer(208, 86);
   bg.getContext("2d").drawImage(canvas, 0, 0);
   loop(canvas, (t) => {
     c.drawImage(bg, 0, 0);
-    rain(p, t, 208, 77, value("rain") * 2, 28);
+    animateFace(t);
+    rain(p, t, 208, 77, value("rain") * 3, 29);
+    for (let i = 0; i < 20; i++) {
+      const x = 45 + i * 6,
+        y = (t * (8 + (i % 6)) + i * 39) % 70;
+      r(x, y, 1, 3, "#d1faff55");
+      r(x, y + 3, 1, 1, "#e1ffffbb");
+    }
     r(0, 0, 208, 5, wood);
     r(0, 69, 208, 17, wood);
     r(0, 70, 208, 2, "#d28258");
@@ -1192,20 +1761,11 @@ function systemView() {
   return `<section>${heading("水防災システム", "東京都水防災総合情報システム・模擬")}
     <div class="row mapTitle"><b><ruby>${stage().river}<rt>${stage().reading}</rt></ruby> 流域（架空）</b><small>観測所をタップ</small></div>
     <div class="map">
-      <svg viewBox="0 0 360 194" preserveAspectRatio="none" width="100%" height="100%" aria-hidden="true">
-        <defs><pattern id="road" width="47" height="36" patternUnits="userSpaceOnUse" patternTransform="rotate(-19)">
-        <rect width="47" height="36" fill="#d1dfeb"/><path d="M0 0H47V36H0Z M25 0V36M0 19H25" fill="none" stroke="#f7fbfe" stroke-width="4"/></pattern></defs>
-        <rect width="360" height="194" fill="url(#road)"/>
-        <path fill="#94cfac" d="m203 8 57-18 11 34-57 18zM0 129l42-14 12 33-54 17zM290 185l50-18 10 27h-58z"/>
-        <path d="M45 194L360 14M115-5l73 205M0 98L360 147" stroke="white" stroke-width="8" fill="none"/>
-        <path d="M-20 41Q73 186 163 94T381 153" fill="none" stroke="#62bfe9" stroke-width="26"/>
-        <path d="M-20 41Q73 186 163 94T381 153" fill="none" stroke="#279ad7" stroke-width="16"/>
-        <path d="M75 97L62 148M212 26l21 57M345 86l-34 41" stroke="#fff7cc" stroke-width="10"/>
-      </svg>
-      ${stations.map(([key, id, name]) => `<button data-act="${key}" class="pin ${key}">${icon(id, 22)}${name}</button>`).join("")}
-      <span>${icon("home", 17)} 自宅</span>
+      <canvas id="district" width="224" height="108" aria-hidden="true"></canvas>
+      ${stations.map(([key, id, name]) => `<button data-act="${key}" class="pin ${key}">${tile(id === "water" ? "wave" : id, 24)}${name}</button>`).join("")}
+      <span>${tile("home", 24)} 自宅</span>
     </div>
-    <div class="dataPair">${["rain", "level"].map((key, i) => `<button data-act="${key}"><span>${i ? "現在の水位" : "時間雨量"}</span><b>${value(key)}<small> ${i ? "%" : "mm"}</small></b>${icon("next", 18)}</button>`).join("")}</div>
+    <div class="dataPair">${["rain", "level"].map((key, i) => `<button data-act="${key}"><span>${i ? "現在の水位" : "時間雨量"}</span><b>${value(key)}<small> ${i ? "%" : "mm"}</small></b>${trend(key)}</button>`).join("")}</div>
     <div class="legend"><h3>水位の凡例 <small>訓練用</small></h3>
       ${ranks.map((label, i) => `<div class="rank ${i === chosen ? "current" : ""}"><i style="background:${["#389bff", "#ffe246", "#ff8b40", "#bb77fc", "#030409"][i]}"></i>${label}${i === chosen ? "<b>現在</b>" : ""}</div>`).join("")}
     </div>
@@ -1234,7 +1794,8 @@ function station(key) {
     <div class="row metric"><strong>${v} ${unit}</strong><span>${stage().step}分で +${v - prev}${level ? "ポイント" : " mm"}</span></div>
     <svg viewBox="0 0 338 178" class="graph" role="img" aria-label="${stage().step}分ごとの${level ? "水位" : "時間雨量"}の推移 ${pts.map((_, i) => value(key, 6 - i)).join("、")} ${unit}">
     ${[0, 25, 50, 75, 100].map((n) => `<g transform="translate(0 ${146 - n * 1.3})"><path d="M36 0H318" stroke="#31517a"/><text x="30" y="5" text-anchor="end">${n}</text></g>`).join("")}
-    <polygon points="39,146 ${line} 309,146" fill="#30c9ff27"/>
+    <defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#1ce5fc" stop-opacity=".65"/><stop offset="1" stop-color="#2564ff" stop-opacity=".12"/></linearGradient></defs>
+    <polygon points="39,146 ${line} 309,146" fill="url(#shade)"/>
     <polyline points="${line}" fill="none" stroke="#51dfff" stroke-width="4"/>
     ${pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i === 6 ? 6 : 4}" fill="${i === 6 ? "#ffdb46" : "#adf7ff"}"/>${i % 2 ? "" : `<text x="${x}" y="168" text-anchor="middle">${timeBefore((6 - i) * stage().step)}</text>`}`).join("")}</svg>
     <p>${level ? `水位は護岸高の${prev}%から${v}%${night() ? "へ。氾濫危険水位に達した。道路も冠水している。" : "へ上昇中だ。80%に届く前でも、早めに避難を判断しよう。"}` : `各時刻までの１時間に降った雨の量だよ。${prev} mm から ${v} mm に増えたね。線が急なほど、短時間で雨が強まっているよ。`}</p>
@@ -1245,7 +1806,7 @@ function station(key) {
 function liveView() {
   record("live");
   return `<section>${heading("水防ライブカメラ", "東京都水防チャンネル・模擬")}
-    <div class="feed">
+    <div class="feed"><i class="finder" aria-hidden="true"></i>
       <canvas id="river" width="240" height="144" aria-label="護岸の水位標と河川の流れ"></canvas>
       <b id="badge">● LIVE</b><time id="stamp"></time>
       <span data-spoken="${stage().river}　${stage().bridge}"><ruby>${stage().river}<rt>${stage().reading}</rt></ruby>　<ruby>${stage().bridge}<rt>${stage().bridgeReading}</rt></ruby></span>
@@ -1496,7 +2057,7 @@ function realQuest() {
     ],
     ["東京都水防チャンネル", "YouTube ライブ配信", "https://www.youtube.com/@TokyoSuibou/streams"],
   ];
-  return `<section class="real"><div class="row"><div class="tag">リアルクエスト</div>${voiceButton("real")}</div><h2>あなたの街の観測所を確認しよう</h2><p>今のうちに、自宅の近くの雨量計・水位計と河川カメラを探してみよう。</p>
+  return `<section class="real"><div class="row"><div class="tag">${tile("flag", 27)}リアルクエスト</div>${voiceButton("real")}</div><h2>あなたの街の観測所を確認しよう</h2><p>今のうちに、自宅の近くの雨量計・水位計と河川カメラを探してみよう。</p>
   ${links.map(([a, b, url]) => `<a data-spoken="${a}、${b}" href="${url}" target="_blank" rel="noopener noreferrer"><span>${a}<small>${b}</small></span>${icon("external", 19)}</a>`).join("")}
   <p class="note">公式サイトを新しいタブで開きます。ゲーム内の地名・観測値・映像は架空です。実際の避難先と経路は自治体のハザードマップで確認してください。</p></section>`;
 }
@@ -1515,7 +2076,7 @@ function finish(ok, name, reason) {
   const total = result.score + (complete ? firstResult.score : 0);
   screenBox.innerHTML = `<main class="result ${ok ? "win" : "loss"}">
     <div class="row"><b class="tag">${complete ? "QUEST CLEAR" : next ? "STAGE 01 CLEAR" : "GAME OVER"}</b>${voiceButton()}${settingsButton()}${soundButton()}</div>
-    <div class="medal">${icon(ok ? "trophy" : "warn", 44)}</div>
+    <div class="medal">${ok ? confetti() : ""}${tile(ok ? "trophy" : "warn", 82)}</div>
     <h2>${name}</h2>
     <div class="score">${total}<small> / ${complete ? 100 : 50} 点</small></div>
     <p>${reason}</p>
