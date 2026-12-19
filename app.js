@@ -571,7 +571,7 @@ let helpAudio;
 const soundReady = new Promise((resolve) => {
   if (window.questAudio) return resolve(window.questAudio);
   const pack = document.createElement("script");
-  pack.src = "./soundtrack.js?v=3";
+  pack.src = "./soundtrack.js?v=4";
   pack.onload = () => resolve(window.questAudio);
   pack.onerror = () => resolve(null);
   document.head.append(pack);
