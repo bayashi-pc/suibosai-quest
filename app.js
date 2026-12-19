@@ -571,7 +571,7 @@ let helpAudio;
 const soundReady = new Promise((resolve) => {
   if (window.questAudio) return resolve(window.questAudio);
   const pack = document.createElement("script");
-  pack.src = "./soundtrack.js?v=4";
+  pack.src = "./soundtrack.js?v=5";
   pack.onload = () => resolve(window.questAudio);
   pack.onerror = () => resolve(null);
   document.head.append(pack);
@@ -1237,7 +1237,7 @@ function station(key) {
     <polygon points="39,146 ${line} 309,146" fill="#30c9ff27"/>
     <polyline points="${line}" fill="none" stroke="#51dfff" stroke-width="4"/>
     ${pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i === 6 ? 6 : 4}" fill="${i === 6 ? "#ffdb46" : "#adf7ff"}"/>${i % 2 ? "" : `<text x="${x}" y="168" text-anchor="middle">${timeBefore((6 - i) * stage().step)}</text>`}`).join("")}</svg>
-    <p>${level ? `水位は護岸高の${prev}%から${v}%へ。${night() ? "氾濫危険水位に達した。道路も冠水している。" : "上昇中だ。80%に届く前でも、早めに避難を判断しよう。"}` : `各時刻までの１時間に降った雨の量だよ。${prev} mm から ${v} mm に増えたね。線が急なほど、短時間で雨が強まっているよ。`}</p>
+    <p>${level ? `水位は護岸高の${prev}%から${v}%${night() ? "へ。氾濫危険水位に達した。道路も冠水している。" : "へ上昇中だ。80%に届く前でも、早めに避難を判断しよう。"}` : `各時刻までの１時間に降った雨の量だよ。${prev} mm から ${v} mm に増えたね。線が急なほど、短時間で雨が強まっているよ。`}</p>
     <button class="primary" data-act="close">${icon("check")}確認した</button>
   `,
   );
