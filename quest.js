@@ -579,11 +579,13 @@ function tile(name, size = 32) {
 // Only the current voice line is decoded. Cancelling a scene invalidates pending decodes.
 let muted = false,
   ctx,
+  audioOutput,
   master,
   bed,
   bgmBuffer,
   mediaTheme,
   track,
+  themeWanted = false,
   themeTicket = 0;
 let voiceEnabled = true,
   bgmEnabled = true,
@@ -621,14 +623,22 @@ const soundReady = new Promise((resolve) => {
   document.head.append(pack);
 });
 function initSound() {
+  if (audioBlocked()) return;
   const AudioEngine = window.AudioContext || window.webkitAudioContext;
   if (!AudioEngine) return;
   if (!ctx) {
     ctx = new AudioEngine();
-    ctx.addEventListener("statechange", syncOpeningSound);
+    ctx.addEventListener("statechange", () => {
+      // A delayed resume (or a system audio interruption ending) can arrive
+      // after the player has already switched apps.
+      if (audioBlocked() && ctx.state === "running") ctx.suspend().catch(() => {});
+      syncOpeningSound();
+    });
+    audioOutput = ctx.createGain();
+    audioOutput.connect(ctx.destination);
     master = ctx.createGain();
     master.gain.value = muted ? 0 : 1;
-    master.connect(ctx.destination);
+    master.connect(audioOutput);
     bed = ctx.createGain();
     bed.gain.value = 0;
     bed.connect(master);
@@ -657,8 +667,9 @@ async function decode(data) {
 }
 function mix() {
   if (mediaTheme) {
-    mediaTheme.muted = muted || !bgmEnabled;
+    mediaTheme.muted = audioBlocked() || muted || !bgmEnabled;
     mediaTheme.volume = musicVolume * (playing ? 0.26 : 1);
+    if (!mediaTheme.muted && mediaTheme.paused) mediaTheme.play().catch(() => {});
   }
   syncOpeningSound();
   if (!ctx) return;
@@ -668,9 +679,12 @@ function mix() {
   master.gain.setTargetAtTime(muted ? 0 : 1, t, 0.015);
 }
 function stopMusic() {
+  themeWanted = false;
   themeTicket++;
   if (mediaTheme) {
     mediaTheme.pause();
+    mediaTheme.removeAttribute("src");
+    mediaTheme.load();
     mediaTheme = null;
   }
   if (track) {
@@ -680,29 +694,26 @@ function stopMusic() {
   }
 }
 async function music() {
+  themeWanted = true;
+  if (audioBlocked()) return;
   // A title-to-stage transition keeps the current loop and its playback position.
-  if (track) return mix();
-  if (mediaTheme) {
-    mix();
-    if (mediaTheme.paused && !document.hidden) mediaTheme.play().catch(() => {});
-    return;
-  }
+  if (track || mediaTheme) return mix();
   const ticket = ++themeTicket;
   try {
     const pack = await soundReady;
-    if (!pack || ticket !== themeTicket) return;
+    if (!pack || ticket !== themeTicket || audioBlocked()) return;
     if (!ctx) {
       if (window.AudioContext || window.webkitAudioContext) return;
       mediaTheme = new Audio(audioPath(pack.music) ? pack.music : "data:audio/mpeg;base64," + pack.music);
       mediaTheme.loop = true;
-      mediaTheme.onplaying = mediaTheme.onpause = syncOpeningSound;
+      mediaTheme.onplaying = guardMediaPlayback;
+      mediaTheme.onpause = syncOpeningSound;
       mix();
-      if (!document.hidden) mediaTheme.play().catch(() => {});
       return;
     }
     bgmBuffer ??= decode(pack.music);
     const buffer = await bgmBuffer;
-    if (ticket !== themeTicket) return;
+    if (ticket !== themeTicket || audioBlocked()) return;
     track = ctx.createBufferSource();
     track.buffer = buffer;
     track.loop = true;
@@ -719,7 +730,7 @@ async function music() {
 // touchend/click, so a tap on the illustration is enough to hear the opening.
 function openingMusic() {
   const front = document.querySelector(".pocketTitle, #screen > .title");
-  if (!front || document.hidden || muted || !bgmEnabled) return;
+  if (!front || audioBlocked() || muted || !bgmEnabled) return;
   try { initSound(); } catch { return; }
   syncOpeningSound();
   music();
@@ -796,7 +807,7 @@ function stopVoice() {
 let fallbackSpeaking = false;
 function readLines(parts, group = "page", manual = false, resumeAt = 0) {
   stopVoice();
-  if (muted || (!manual && !voiceEnabled) || document.hidden) return;
+  if (muted || (!manual && !voiceEnabled) || audioBlocked()) return;
   const ticket = voiceTicket;
   let queue = parts.filter(Boolean).map((item) =>
     typeof item === "string"
@@ -812,7 +823,7 @@ function readLines(parts, group = "page", manual = false, resumeAt = 0) {
   updateVoiceUI();
   mix();
   async function next() {
-    if (ticket !== voiceTicket) return;
+    if (ticket !== voiceTicket || audioBlocked()) return;
     $(".voicing")?.classList.remove("voicing");
     const part = queue.shift();
     if (!part) {
@@ -842,11 +853,13 @@ function readLines(parts, group = "page", manual = false, resumeAt = 0) {
     }
     try {
       const speechBytes = line?.[3] || (await soundReady)?.lines[text];
-      if (ticket !== voiceTicket) return;
+      if (ticket !== voiceTicket || audioBlocked()) return;
       if (!speechBytes) throw new Error("音声未収録 " + text);
       if (!ctx) {
         // An explicit help replay can precede the first Start tap.
         helpAudio ??= new Audio();
+        helpAudio.onplaying = guardMediaPlayback;
+        helpAudio.muted = false;
         helpAudio.src = audioPath(speechBytes) ? speechBytes : "data:audio/mpeg;base64," + speechBytes;
         helpAudio.preservesPitch = true;
         helpAudio.playbackRate = speed;
@@ -858,7 +871,7 @@ function readLines(parts, group = "page", manual = false, resumeAt = 0) {
         return;
       }
       const buffer = await decode(speechBytes);
-      if (ticket !== voiceTicket) return;
+      if (ticket !== voiceTicket || audioBlocked()) return;
       node?.classList.add("voicing");
       const source = ctx.createBufferSource(),
         volume = ctx.createGain();
@@ -881,7 +894,7 @@ function readLines(parts, group = "page", manual = false, resumeAt = 0) {
       if (speechPosition) speechPosition.elapsed = () => (ctx.currentTime - started) * speed + offset;
       source.start(0, Math.min(offset / speed,source.buffer.duration));
     } catch (err) {
-      if (ticket !== voiceTicket) return;
+      if (ticket !== voiceTicket || audioBlocked()) return;
       if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
         // Keep the caption readable even if this device cannot play the clip.
         if (Array.isArray(line)) {
@@ -918,19 +931,92 @@ function settingsButton() {
   return `<button class="square" aria-label="音声設定" data-act="settings">${icon("sliders")}</button>`;
 }
 
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    stopVoice();
-    ctx?.suspend().catch(() => {});
-    mediaTheme?.pause();
-  } else {
-    if (ctx && !muted) initSound();
-    if (mediaTheme && !muted && bgmEnabled) music();
-    openingMusic();
+// Mobile browsers can lose focus before a visibility notification arrives.
+// Keep this independent of the player's mute, music and voice preferences.
+let pageAway = false, pageFrozen = false, lostFocus = false;
+let soundPaused = document.hidden;
+function audioBlocked() {
+  return soundPaused || document.hidden;
+}
+function guardMediaPlayback(e) {
+  const media = e.currentTarget;
+  if (audioBlocked() || muted || (media === mediaTheme ? !bgmEnabled : media !== helpAudio || !playing)) {
+    media.muted = true;
+    media.pause();
   }
+  syncOpeningSound();
+}
+function updatePageAudio() {
+  const pause = pageAway || pageFrozen || lostFocus || document.hidden;
+  if (soundPaused === pause) return;
+  soundPaused = pause;
+  if (pause) {
+    // Silence the output synchronously, even if suspend() is delayed.
+    if (audioOutput) audioOutput.gain.value = 0;
+    themeTicket++;
+    if (mediaTheme) {
+      mediaTheme.muted = true;
+      mediaTheme.pause();
+    }
+    if (helpAudio) helpAudio.muted = true;
+    ctx?.suspend().catch(() => {});
+    stopVoice();
+    document.dispatchEvent(new Event("questbackground"));
+    return;
+  }
+  if (audioOutput) {
+    audioOutput.gain.value = 1;
+    // Queue the resume even if a very recent suspend has not settled yet.
+    if (!muted) ctx.resume().catch(() => {});
+  }
+  if (themeWanted) music();
+  else openingMusic();
+}
+function regainFocus() {
+  lostFocus = false;
+  updatePageAudio();
+}
+window.addEventListener("blur", () => {
+  lostFocus = true;
+  updatePageAudio();
 });
+window.addEventListener("focus", regainFocus);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && document.hasFocus()) lostFocus = false;
+  updatePageAudio();
+});
+document.addEventListener("freeze", () => {
+  pageFrozen = true;
+  updatePageAudio();
+});
+document.addEventListener("resume", () => {
+  pageFrozen = false;
+  updatePageAudio();
+});
+window.addEventListener("pagehide", (e) => {
+  pageAway = true;
+  updatePageAudio();
+  if (e.persisted) return;
+  // A final navigation can release the audio device. Keep a cached page reusable.
+  stopMusic();
+  if (helpAudio) {
+    helpAudio.removeAttribute("src");
+    helpAudio.load();
+  }
+  ctx?.close().catch(() => {});
+});
+window.addEventListener("pageshow", () => {
+  pageAway = pageFrozen = false;
+  if (document.hasFocus()) lostFocus = false;
+  updatePageAudio();
+});
+// Some embedded browsers omit focus on return. Only real input can recover it.
+for (const type of ["pointerdown", "keydown", "touchend"])
+  document.addEventListener(type, e => {
+    if (lostFocus && e.isTrusted && !document.hidden) regainFocus();
+  }, { capture: true, passive: true });
 function tone(f, len, delay = 0, vol = 0.045, type = "triangle") {
-  if (!ctx || muted || document.hidden) return;
+  if (!ctx || muted || audioBlocked()) return;
   const osc = ctx.createOscillator(),
     gain = ctx.createGain(),
     when = ctx.currentTime + delay;
@@ -22778,10 +22864,10 @@ function bcPlayer(root, index, news, ep, onDone) {
     raf = requestAnimationFrame(timer);
   }
   function start() {
-    if (!ready || closed) return;
+    if (!ready || closed || audioBlocked()) return;
     pause();
     if (position >= total) position = 0;
-    if (hasSound && ctx.state !== "running") ctx.resume().catch(() => {});
+    if (hasSound) initSound();
     running = true;
     last = 0;
     resetTime();
@@ -22797,7 +22883,7 @@ function bcPlayer(root, index, news, ep, onDone) {
   function audio() {
     if (!ready || !hasSound || exporter) return;
     enabled = !enabled;
-    if (enabled) ctx.resume().catch(() => {});
+    if (enabled) initSound();
     gain.gain.setTargetAtTime(enabled ? voiceVolume || 1 : 0, ctx.currentTime, 0.015);
     status.textContent = notice();
     controls();
@@ -22915,17 +23001,17 @@ function bcPlayer(root, index, news, ep, onDone) {
     }
   }
   function hidden() {
-    if (!document.hidden || closed) return;
+    if (closed) return;
     if (exporter) endExport(true);
     else if (running) {
       pause();
       status.textContent = "一時停止中です。「再生」で続きを見られます。";
     }
   }
-  document.addEventListener("visibilitychange", hidden);
+  document.addEventListener("questbackground", hidden);
   function destroy() {
     closed = true;
-    document.removeEventListener("visibilitychange", hidden);
+    document.removeEventListener("questbackground", hidden);
     endExport(true);
     pause();
     send?.disconnect();
@@ -22949,7 +23035,7 @@ function bcPlayer(root, index, news, ep, onDone) {
         gain = ctx.createGain();
         gain.gain.value = enabled ? voiceVolume : 0;
         send.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(audioOutput);
         hasSound = true;
         bed.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
       }
@@ -22973,7 +23059,7 @@ function bcPlayer(root, index, news, ep, onDone) {
       : hasSound
         ? notice()
         : "音声が使えないため字幕で上映します。";
-    if (!document.hidden) start();
+    if (!audioBlocked()) start();
     else {
       refresh();
       controls();
