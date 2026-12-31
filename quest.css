@@ -17707,19 +17707,6 @@ dialog.stageDialog {
   font-size: clamp(14px, 3.5vw, 17px);
   padding: 12px 8px;
 }
-.crossOptions button time {
-  background: #e8f3ff;
-  display: block;
-  padding: 4px 7px;
-  border-radius: 5px;
-  font-variant-numeric: tabular-nums;
-  font-size: 1.25em;
-}
-.crossOptions button b {
-  display: block;
-  margin: 6px 0 2px;
-  font-size: 1.18em;
-}
 .crossOptions button.reconsider {
   border-color: #a45624;
   box-shadow: 0 3px #884320;
@@ -17770,21 +17757,6 @@ dialog.stageDialog {
   margin: 8px 0;
   line-height: 1.5;
   text-align: left;
-}
-.crossActions details {
-  font-size: 14px;
-  font-weight: 700;
-  color: #194262;
-  background: #e2f0fc;
-  padding: 0 13px;
-  border-radius: 8px;
-}
-.crossActions details[open] {
-  padding-bottom: 8px;
-}
-.crossActions summary {
-  cursor: pointer;
-  padding: 11px 0;
 }
 .crossSave {
   font-size: 14px;
@@ -17846,12 +17818,10 @@ dialog.stageDialog {
     min-height: 43px;
     padding: 5px;
   }
-  .crossHint,
-  .crossActions details {
+  .crossHint {
     font-size: 13px;
     padding: 4px 8px;
   }
-  .crossActions summary,
   .crossSave {
     padding: 4px;
     min-height: 32px;
