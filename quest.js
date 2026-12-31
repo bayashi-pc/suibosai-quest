@@ -12046,6 +12046,8 @@ function buildNightHouse(T, scene, kit) {
 }
 
 function nightInfo(door = false) {
+  if (!walking && !door)
+    return openSheet("夜の避難訓練", situations.nightHouse(), "nightInfo nightHouse nightWhy");
   openSheet(
     door ? "外はすでに冠水しているよ" : "夜の避難訓練",
     `
@@ -12054,7 +12056,7 @@ function nightInfo(door = false) {
   <h3>${tile("home", 29)}この訓練の家の条件</h3>
   <p>頑丈な３階建てで、崖から離れ、洪水で家が倒れたり流されたりする危険が高い区域の外にあるよ。３階は想定される水の高さより上で、水が引くまでの水・食料・薬も備えているよ。</p>
   <p class="note">これは逃げ遅れた場合の訓練です。家によって危険は異なります。実際は早めに自治体の避難情報と周囲の状況に応じて行動してください。</p>
-  ${walking ? primary("close", "訓練に戻る") : primary("nightStart", "自宅から始める", "play")}`,
+  ${primary("close", "訓練に戻る")}`,
     door ? "soaked" : "nightInfo nightHouse nightWhy",
   );
 }
@@ -13496,36 +13498,11 @@ function campTasks() {
 }
 function campAction() {
   if (!g.step)
-    return openSheet(
-      "川原の案内板",
-      `
- <div class="campDirections">
-   <div><b>←　橋の下</b><small>川に近い低い場所</small></div>
-   <div><b>森の坂　→</b><small>丘の管理棟へ続く道</small></div>
- </div>
- ${relayWords("campPlan", "お母さん")}
- <div class="campPaths">${secondary("campBridge", "橋の下へ")}${secondary("campHill", "森の坂へ")}</div>`,
-      "campPlan",
-    );
+    return openSheet("川原の案内板", situations.campPath(), "campPlan");
   if (g.step === 1)
-    return openSheet(
-      "キャンプ場からのお知らせ",
-      `
- <div class="campAlert"><b>${tile("rain", 28)}訓練　上流の山で大雨</b><span>川の水が急に増えるおそれ</span></div>
- ${relayWords("campSunny", "ミナト")}
- ${secondary("campUp", "片づけずに、すぐ家族で丘へ")}
- ${secondary("campWait", "テントや道具を片づけてから移動")}`,
-      "campAlert campSunny",
-    );
+    return openSheet("上流の天気", situations.alert(), "campAlert campSunny");
   if (g.step === 2)
-    return openSheet(
-      "みどりの丘　管理棟",
-      `
-   ${relayWords("campCheck", "キャンプ場の係員")}
-   <div class="campFamily"><b>ミナト</b><b>お母さん</b><b>愛犬</b></div>
-   ${primary("campSafe", "全員そろったことを伝える", "check")}`,
-      "campCheck",
-    );
+    return openSheet("丘の管理棟で到着を報告", situations.party(), "campCheck");
   return openCampViewer();
 }
 function campCommand(k) {
@@ -13539,33 +13516,24 @@ function campCommand(k) {
       const early = k === "campBridge";
       g.wrong |= early ? 1 : 2;
       const cue = early ? "campUnder" : "campLeave";
-      dismiss();
-      return openSheet(
-        early ? "橋の下は安全かな？" : "大切なものは何かな？",
-        `
-       ${relayWords(cue, early ? "係員さん" : "お母さん")}
-       ${primary("campAgain", "選び直す", "return")}`,
-        cue,
-      );
+      const source = layer.querySelector('[data-act="' + k + '"]');
+      if (source) {
+        situations.advise(source, early
+          ? "橋の下も水が増えるよ。川から離れる道を探そう。"
+          : "急に水が増えるかもしれないよ。片づけは後にしよう。");
+        layer.dataset.cast = cue;
+        say(cue);
+      }
+      return;
     }
-    case "campAgain":
-      dismiss();
-      return campAction();
     case "campHill":
     case "campUp":
-    case "campLook":
     case "campFinish":
       dismiss();
       return walking.stationNext(g.step + 1);
     case "campSafe":
       dismiss();
-      return openSheet(
-        "家族で避難できた！",
-        `
-      <div class="savedNote">${icon("check", 24)}管理棟で全員の無事を確認</div>
-      <p>このあと、川原の様子はどう変わったかな？　丘のモニターで見比べよう。</p>${primary("campLook", "観察モニターへ", "camera")}`,
-        "campCount campLook",
-      );
+      return walking.stationNext(3);
   }
 }
 function campReview() {
@@ -14656,16 +14624,7 @@ function stationRoute(wrong = false) {
   );
 }
 function stationDesk() {
-  openSheet(
-    "ひかり図書館",
-    `
-    <div class="stationNotice">${tile("book", 33)}洪水時の避難場所として開設中</div>
-    <p>図書館の人「ここでは２階にご案内しています。奥の階段を上がって、右手の読み聞かせコーナーへどうぞ」</p>
-    <div class="staLevel"><b>２階</b>${tile("flag", 30)}<strong>読み聞かせコーナー</strong></div>
-    <div class="staLevel ground"><b>１階</b>${tile("book", 30)}<strong>総合カウンター</strong><small>今ここ</small></div>
-    ${primary("stationUp", "階段へ向かう", "up")}`,
-    "staLibrarian staLadder",
-  );
+  openSheet("ひかり図書館", situations.library(), "staLibrarian staLadder");
 }
 function stationText(wrong = false) {
   if (wrong) g.revised = true;
@@ -16704,7 +16663,7 @@ function explore(root, canvas, gl, wet, point = null) {
     track(targets.find((m) => !m.disabled));
     if (align) {
       focusAngle = walkCamera.autoTurn ? destinationAngle : null;
-      if (camp) say(step === 1 ? "campSafe campTent" : goal.cue);
+      if (camp) say(step === 1 ? "campSafe campTent" : step === 3 ? "campCount campLook" : goal.cue);
       else if (relay) {
         if (step === 1) say("relayGo");
         if (step === 2) say("relayFind");
@@ -31790,16 +31749,8 @@ const haruQuest = (() => {
   }
   function contact() {
     show(
-      "10　お父さんに無事を知らせる",
-      `<div class="hkStack">
- <div class="hkKicker">家族への伝言　／　ゲーム内の練習</div>
- ${quote("hpFinal")}
- <div class="hkLetter">
- <small>ミナトから　お父さんへ</small>
- <p>${names[s.route]}に着いたよ。お母さんも、おばあちゃんも、ぼくも無事だよ。ハルも${s.route ? "奥のラグのところに" : "動物スペースに"}いるよ。安全が確かめられるまで、ここで待っているね。</p>
- </div>
- ${next("finish", "ゲーム内で伝える")}
- <small>連絡先は不要です。実際のメッセージは送信されません。</small></div>`,
+      "10　お父さんへの伝言",
+      situations.report(s.route, names),
       "hpFinal",
       null,
       "hkTight",
@@ -35490,21 +35441,15 @@ const aquaQuest = (() => {
           "階段を上がる",
         );
       case 4:
-        return storyPhoto(
-          "lift" + s.route,
-          names[s.route] + "　／　次は反対側の階段",
-          "１階の踊り場",
-          "aqLanding aqStay",
-          "折り返して２階へ",
-        );
+        return show("１階の踊り場", situations.landing(s.route), "aqLanding aqStay", null, "hkTight");
       case 5:
-        return storyPhoto("hall", "２階　見晴らしホール", "連絡ビルに到着", "aqDoor", "ホールに入る");
+        return show("２階　見晴らしホール", situations.hall(), "aqDoor aqHall", null, "hkTight");
       case 6:
         return storyPhoto(
-          "hall",
-          "２階　見晴らしホール",
-          "集合場所で確かめよう",
-          "aqHall",
+          "family",
+          "集合場所　／　２人とも無事",
+          "集合場所に到着",
+          "aqMessage",
           "家族の席で連絡する",
           note("ミナトとお母さん、２人とも一緒に到着。安全が確認されるまで、係員の指示に従います。"),
         );
@@ -38174,18 +38119,19 @@ const tnEx = (() => {
   function river({ show, photo, split, kicker, quote, next, stamp, note }, s, i, seen = false) {
     const n = tnTrip.count(s),
       line = ["tnKanda", "tnZen", "tnMyo"][i];
+    if (!seen)
+      return show(rivers[i] + "のしるし　" + (n+1) + " / 3",
+        situations.riverStamp(i, s.found, line), line, null, "hkTight");
     show(
       rivers[i] + "のしるし",
       split(
         photo(String(i), "見学用の展示　／　" + rivers[i]) +
           note("展示の順番や位置はゲーム用です。実際の川や取水口の位置とは違います。"),
-        kicker("３つの川　／　" + (seen ? n : n + 1) + "つ発見") +
+        kicker("３つの川　／　" + n + "つ発見") +
           `<h3>${stamp(i)}　<ruby>${rivers[i]}<rt>${["かんだがわ", "ぜんぷくじがわ", "みょうしょうじがわ"][i]}</rt></ruby></h3>` +
           quote(line) +
           `<div class="tnRiverRow">${rivers.map((a, j) => `<span>${stamp(j, !!((s.found >> j) & 1) || j === i)}${a}</span>`).join("")}</div>` +
-          (seen
-            ? next("map", "案内図に戻る")
-            : next("collect", n === 2 ? "３つの川を記録" : "発見を記録する")),
+          next("map", "案内図に戻る"),
       ),
       line,
     );
@@ -41327,6 +41273,173 @@ const tripFeedback = (() => {
 ;
 "use strict";
 
+// A decision replaces a "continue" press. Keep each chapter's existing
+// action handler, save point and voice. An incorrect choice stays on this view.
+const situations = (() => {
+  function option(command, label, feedback = "") {
+    const attrs = feedback
+      ? 'data-rethink="' + feedback + '"'
+      : command.startsWith("hk:") ? 'data-hk="' + command.slice(3) + '"' : 'data-act="' + command + '"';
+    return '<button type="button" class="lookOption" ' + attrs + '>' + label + "</button>";
+  }
+  function card(image, alt, title, sub) {
+    return `<img src="${art(image)}" alt="${alt}"><span><b>${title}</b><small>${sub}</small></span>`;
+  }
+  function photo(image, alt, badge = "") {
+    return `<figure class="lookImage"><img src="${art(image)}" alt="${alt}">${badge ? '<figcaption>'+badge+'</figcaption>' : ""}</figure>`;
+  }
+  function task(kind, place, visual, question, options, more = "") {
+    return `<section class="lookAround" data-place="${kind}">
+      <div class="lookScene">${place}${visual}</div>
+      <div class="lookTask">
+        <div class="lookPrompt" role="status" aria-live="polite">${question}</div>
+        <div class="lookOptions">${options}</div>
+        ${more}
+      </div>
+    </section>`;
+  }
+  function line(speaker,text){
+    return `<p class="lookLine"><b>${speaker}</b><span>${text}</span></p>`;
+  }
+  function advise(button,text) {
+    const status = button.closest(".lookAround").querySelector(".lookPrompt");
+    button.classList.add("checkedPlace");
+    status.textContent = text;
+    status.classList.add("lookAgain");
+    button.setAttribute("aria-describedby", "lookAdvice");
+    status.id = "lookAdvice";
+  }
+  function wire(root) {
+    const panel = root.querySelector(".lookAround");
+    if (!panel) return;
+    for (const button of panel.querySelectorAll("[data-rethink]")) {
+      button.addEventListener("click", () => {
+        try { initSound(); } catch {}
+        tripFeedback.choice(false);
+        advise(button,button.dataset.rethink);
+      });
+    }
+    for (const button of panel.querySelectorAll("[data-hk]"))
+      button.addEventListener("click", () => tripFeedback.choice(true));
+  }
+  function library() {
+    return task(
+      "library",
+      line("図書館の人","奥の階段を上がって、２階の読み聞かせコーナーへどうぞ。"),
+      '<small class="lookCaption">訓練　洪水時の避難場所として開設中</small>',
+      "案内されたのは、どっち？",
+      option("",card("libDesk","係の人がいる受付","１階","総合カウンター"),"そこは今いる受付だよ。本を読める場所を探そう。") +
+      option("stationUp",card("libBooks","緑のじゅうたんと絵本","２階","読み聞かせコーナー")),
+    );
+  }
+  function nightHouse() {
+    return task(
+      "night",
+      line("18:00","外の道路はすでに冠水。家族はまだ１階にいるよ。"),
+      '<div class="lookFacts"><b>この訓練の家</b><p>崖から離れ、洪水で家が倒れたり流されたりする危険が高い区域の外にある頑丈な家。３階は想定される水の高さより上。水が引くまでの水・食料・薬もあるよ。</p></div>',
+      "家族でどこへ向かう？",
+      option("nightStart",card("eveRoom","緑のマットと備蓄のある寝室","家の中","階段で３階へ")) +
+      option("",card("eveStreet","外は道路が水で見えない","玄関の外","歩いて学校へ"),"外の水で足元が見えないよ。この家の条件を見よう。"),
+      '<small class="lookCaption">逃げ遅れた想定です。実際は家や周囲の状況、自治体の情報に応じて早めに行動しましょう。</small>',
+    );
+  }
+  function campPath() {
+    return task("trail",
+      line("お母さん",relayText("campPlan")),
+      "",
+      "案内板で道を決めよう",
+      option("campBridge",card("fordView","水面のすぐ上に赤い橋","← 橋の下","川に近い道")) +
+      option("campHill",card("trailView","森の中を上る坂道","森の坂 →","丘の管理棟へ")));
+  }
+  function alert() {
+    return task("alert",
+      '<div class="campAlert"><b>'+tile("rain",28)+'訓練　上流の山で大雨</b><span>川の水が急に増えるおそれ</span></div>',
+      line("ミナト",relayText("campSunny")),
+      "お母さんとどう動く？",
+      option("campUp","片づけずに、すぐ家族で丘へ") +
+      option("campWait","道具を片づけてから移動"));
+  }
+  function party() {
+    const options = [
+      option("campSafe","２人と１匹"),
+      option("","１人と１匹","自分も数えたかな？　お母さんのとなりを見てみよう。"),
+      option("","２人だけ","足元を見てみよう。いっしょに来た犬も伝えてね。"),
+    ];
+    // Vary the order between trips, never on a retry.
+    const i = g.partyOrder ??= Math.floor(Math.random()*3);
+    return task(
+      "party",
+      photo("campParty","管理棟に到着したお母さん、ミナトと犬","みどりの丘　管理棟"),
+      line("係員","いっしょに来たみんな、そろっていますか？"),
+      "自分も入れて、何人と何匹？",
+      options.slice(i).concat(options.slice(0,i)).join(""),
+    );
+  }
+  function report(route, names) {
+    const destinations = names.map((name,i) => option("hk:finish",
+      '<b>'+name+'</b><small>ハルは'+(i ? "奥のラグ" : "動物スペース")+'</small>',
+      i === Number(route) ? "" : (route ? "ソファとラグがあるね。だれの家に着いたかな？" : "受付の看板を見よう。ハルは動物スペースにいるよ。")));
+    return task(
+      "message",
+      photo(route ? "haruAunt" : "haruGym", route ? "おばさんの家のリビングとハルの居場所" : "風の丘小学校の受付と動物スペースの案内板","到着した場所"),
+      line("ミナト","お父さんへ。お母さんも、おばあちゃんも、ぼくも無事だよ。ハルも一緒だよ。"),
+      "今いる場所も選んで伝えよう",
+      destinations.join(""),
+      '<small class="lookCaption">練習です。実際には送信されません。</small>',
+    );
+  }
+  function landing(route) {
+    const up = option("hk:advance", "<b>階段を上る</b><small>２階のホールへ</small>");
+    const out = option("", "<b>外に出る</b><small>１階の出口へ</small>", "外は大雨だよ。係員が案内した階を確かめよう。");
+    return task(
+      "landing",
+      photo("aqlift"+route, "連絡ビルの１階の踊り場", "１階　"+(route?"太陽のＣ階段":"月のＢ階段")),
+      line("係員","外に出ずに、そのまま階段を上がってください。安全を確認した２階のホールへご案内します。"),
+      "折り返しだ。どちらへ進む？",
+      route ? out + up : up + out,
+    );
+  }
+  function hall() {
+    return task(
+      "hall",
+      line("係員","奥の集合場所で、一緒に来た人と無事を確かめてください。"),
+      "",
+      "集合場所はどっち？",
+      '<img src="'+art("hallSigns")+'" alt="左のベンチには休けい席、右の奥には集合場所の看板">' +
+      option("", "<span>左のベンチ</span>","ここは休けい席。ひし形の看板を探そう。") +
+      option("hk:advance", "<span>右の奥</span>"),
+    );
+  }
+  function riverStamp(i, found, cue) {
+    const { rivers, colors, lights } = tnTrip;
+    const reading = ["かんだがわ", "ぜんぷくじがわ", "みょうしょうじがわ"][i];
+    const image = photo("tn" + i, rivers[i]+"の展示、手前のしるしは"+(i+1)+"番");
+    const record = rivers.map((name,j) => {
+      const done = !!(found & (1 << j));
+      const bars = Array.from({length:13}, (_,n)=>{
+        // Same motif as the illuminated totem on the wall in the 3D tunnel.
+        const h = Math.round(4 + Math.pow(Math.sin((n + j*2)*0.38),2)*13);
+        return '<rect x="'+(n*4+2)+'" y="'+(19-h)+'" width="3" height="'+h+'"/>';
+      }).join("");
+      const mark = `<span class="riverInk" style="--ink-color:${colors[j]}">
+        <b>${j+1}</b>
+        <svg viewBox="0 0 55 21" fill="#${lights[j]}" aria-hidden="true">${bars}</svg>
+        <small>${done ? "✓ " : ""}${name}</small>
+      </span>`;
+      return option("hk:collect", mark, j===i ? "" : done
+        ? "その印はもう押したよ。手前の台の番号を見てみよう。"
+        : "手前の台と同じ番号のしるしを探そう。");
+    }).join("");
+    return task("river", image, line("係員",window.riverVoices[cue][1]),
+      "手前の台と同じ印を押そう", record,
+      '<small class="lookCaption"><ruby>'+rivers[i]+'<rt>'+reading+'</rt></ruby>の展示。印の形や順番、位置はゲーム用です。</small>');
+  }
+  return { wire, advise, campPath, alert, riverStamp, library, nightHouse, party, report, landing, hall };
+})();
+
+;
+"use strict";
+
 const art = (name) => window.voxelPictures?.[name] || "./voxel/art/" + name + ".webp";
 const $all = (selector) => [...document.querySelectorAll(selector)];
 const closeButton =
@@ -41379,6 +41492,7 @@ function openSheet(heading, body, voice = true) {
   layer.dataset.cast = typeof voice === "string" ? voice : "";
   layer.innerHTML = `<section class="sheet"><div class="row sheetHead"><h2 id="dialogTitle">${heading}</h2>${voice ? voiceButton() : ""}${closeButton}</div>
     <div class="sheetBody">${body}</div></section>`;
+  situations.wire(layer);
   layer.showModal();
   layer.querySelector('[data-act="close"]').focus({ preventScroll: true });
   if (voice) speak();
