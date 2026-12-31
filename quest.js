@@ -5585,7 +5585,7 @@ const streetChoices = (() => {
     if (g.id === 1)
       return (
         '<div class="crossResult">' +
-        tile("map", 34) +
+        tile("walk", 34) +
         "<div><b>分かれ道で選んだ道　" +
         lanes[s.layout & 1] +
         "</b><small>" +
@@ -5596,7 +5596,7 @@ const streetChoices = (() => {
     const tried = ["分かれ道", "家族の歩幅", "校門"].filter((_, i) => s.retry & (1 << i));
     return (
       '<div class="crossResult">' +
-      tile("map", 34) +
+      tile("walk", 34) +
       "<div><b>自分で決めた道　３か所</b><small>" +
       (tried.length ? "考え直せた場所　" + tried.join("・") : "３か所とも一度で決めたよ！") +
       "</small></div></div>"
@@ -6013,7 +6013,9 @@ const streetChoices = (() => {
       }
       function pick(side) {
         if (!layer.open || i !== state.done || !box.isConnected) return;
-        if (side !== [lane, paceSide, gateSide][i]) {
+        const accepted = side === [lane, paceSide, gateSide][i];
+        tripFeedback.choice(accepted);
+        if (!accepted) {
           state.retry |= 1 << i;
           box.querySelector(".crossHint").textContent = clue(i);
           box.querySelector('[data-cross="' + side + '"]').classList.add("reconsider");
@@ -7069,22 +7071,7 @@ function makePawScout(T, scene, root, dog, pup, player, eye, on, follow) {
     const found = target === goal;
     if (found) notebook.earn("buddy");
     cheer = 1.12;
-    if (reduced.matches) return found;
-    // An item flies to the bag counter. The move is purely visual.
-    const pickup = document.createElement("span");
-    pickup.className = "pawPickup";
-    pickup.innerHTML = tile(target.icon, 35);
-    const rect = root.getBoundingClientRect(),
-      dest = root.querySelector(".expedition").getBoundingClientRect();
-    const start = spot.copy(pup.position).project(eye);
-    const x = Math.max(28, Math.min(rect.width - 28, (1 + start.x) * 0.5 * rect.width));
-    const y = Math.max(60, Math.min(rect.height - 60, (1 - start.y) * 0.5 * rect.height - 55));
-    pickup.style.left = x + "px";
-    pickup.style.top = y + "px";
-    pickup.style.setProperty("--collectX", dest.right - rect.left - 26 - x + "px");
-    pickup.style.setProperty("--collectY", dest.top - rect.top + 37 - y + "px");
-    root.append(pickup);
-    pickup.addEventListener("animationend", () => pickup.remove(), { once: true });
+    // The inventory owns the pickup animation, whether or not Haru found it.
     return found;
   }
   function advance(dt, town, aim, clock) {
@@ -7394,6 +7381,19 @@ function buildTown(T, scene, wet, second, indoorsOnly = false) {
     patch.position.set(x, z + 0.017, -y);
     scene.add(patch);
     return patch;
+  }
+  // One draw call for the floor contact under all stationary furniture and people.
+  function roomShadows(parent, shapes) {
+    if (!shapes.length) return;
+    const patches = new T.InstancedMesh(plane, smat, shapes.length);
+    const matrix = new T.Matrix4();
+    shapes.forEach(([x,y,w,d], i) => {
+      matrix.makeRotationX(-Math.PI / 2);
+      matrix.scale(new T.Vector3(w,d,1));
+      matrix.setPosition(x,0.054,-y);
+      patches.setMatrixAt(i, matrix);
+    });
+    parent.add(patches);
   }
   // The night drill is confined to the building and uses its own heights.
   if (indoorsOnly) return { batch, shadow, targets: [], mirror: 1, floor: () => 0 };
@@ -7882,6 +7882,7 @@ function buildTown(T, scene, wet, second, indoorsOnly = false) {
     cameraGap,
     targets,
     shadow,
+    roomShadows,
     roadX,
     roadY,
     arrows,
@@ -7895,6 +7896,14 @@ function buildTown(T, scene, wet, second, indoorsOnly = false) {
 
 // The two playable models use articulated groups. Their pivots are the hips,
 // shoulders and neck, not the centres of the individual voxels.
+function alignFootShadow(blob, position, town, inside) {
+  const {x,y,z}=position;
+  const u=x*town.mirror, v=-z;
+  blob.position.set(x,inside ? y+.011 : town.floor(u,v)+.031,z);
+  const gx = inside ? 0 : (town.mirror * (town.height(u + 0.08, v) - town.height(u - 0.08, v))) / 0.16;
+  const gy = inside ? 0 : (town.height(u, v + 0.08) - town.height(u, v - 0.08)) / 0.16;
+  blob.rotation.set(-Math.PI / 2 + Math.atan(gy), -Math.atan(gx), 0);
+}
 function makeFriends(T, scene, town) {
   const avatar = new T.Group(),
     pup = new T.Group();
@@ -8022,18 +8031,8 @@ function makeFriends(T, scene, town) {
       tailMesh.rotation.z = 0.29 * Math.sin(t * 7);
       for (let i = 0; i < 4; i++)
         feet[i].rotation.x = (i === 0 || i === 3 ? 1 : -1) * (dogMotion?.stride ?? stride) * 0.52 * Math.sin((dogMotion?.phase ?? phase) * 1.5);
-      for (const [child, blob] of [
-        [avatar, shade],
-        [pup, paw],
-      ]) {
-        const { x, z } = child.position;
-        blob.position.set(x, inside ? child.position.y + 0.011 : town.floor(town.mirror * x, -z) + 0.031, z);
-        const u = x * town.mirror,
-          v = -z;
-        const gx = inside ? 0 : (town.mirror * (town.height(u + 0.08, v) - town.height(u - 0.08, v))) / 0.16;
-        const gy = inside ? 0 : (town.height(u, v + 0.08) - town.height(u, v - 0.08)) / 0.16;
-        blob.rotation.set(-Math.PI / 2 + Math.atan(gy), -Math.atan(gx), 0);
-      }
+      alignFootShadow(shade, avatar.position, town, inside);
+      alignFootShadow(paw, pup.position, town, inside);
     },
   };
 }
@@ -10370,6 +10369,7 @@ function buildInterior(T, scene, exterior, area, wet) {
     H = gym ? 6 : 4.4;
   const group = new T.Group(),
     obstacles = [],
+    contacts = [],
     targets = [],
     walls = [],
     items = {};
@@ -10526,6 +10526,7 @@ function buildInterior(T, scene, exterior, area, wet) {
     data = [];
   }
   function plant(x, y) {
+    contacts.push([x, y, 1.46, 1.28]);
     b(x, y, 0, 0.59, 0.59, 0.59, "cd5436");
     b(x, y, 0.48, 0.69, 0.69, 0.15, "ff9762");
     b(x, y, 0.61, 0.48, 0.48, 0.055, dark);
@@ -10544,6 +10545,7 @@ function buildInterior(T, scene, exterior, area, wet) {
     block(x, y, 0.76, 0.76);
   }
   function table(x, y, w, d, h) {
+    contacts.push([x, y, w * 1.4, d * 1.6]);
     for (const t of [-1, 1])
       for (const u of [-1, 1]) b(x + t * (w / 2 - 0.16), y + u * (d / 2 - 0.15), 0, 0.16, 0.16, h - 0.15, dark);
     b(x, y, h - 0.15, w, d, 0.15, oak);
@@ -10679,6 +10681,7 @@ function buildInterior(T, scene, exterior, area, wet) {
       );
     rug(0, -5.95, 3.14, 1.67, blue, "8be6ef");
     function person(x, y, vest, hair, isStaff = false) {
+      contacts.push([x, y, 1.47, 1.08]);
       const skin = "ffc38a",
         nav = "253a51";
       for (const t of [-1, 1]) {
@@ -10792,6 +10795,7 @@ function buildInterior(T, scene, exterior, area, wet) {
     }
   }
   if (data.length) batch(data);
+  exterior.roomShadows(group, contacts);
   // Animate the position buffer in place. Each wall keeps its own raindrops
   // so cutaway mode hides the glass and its streaks together.
   function animate(t) {
@@ -10930,6 +10934,9 @@ function makeFamily(T, scene, exterior, grandma, separate = false) {
         coat.rotation.z = Math.cos(phase) * 0.023 * stride;
       },
     };
+  // Match the child's contact shadow on flat floors and on the hill.
+  const feet = exterior.shadow(0, 0, 0, 1.44, 1.07);
+  feet.visible = false;
   let x = 0,
     y = 0,
     angle = 0,
@@ -10937,7 +10944,7 @@ function makeFamily(T, scene, exterior, grandma, separate = false) {
     lastArea = "";
   function follow(area, town, player, bearing, mirror, dt, eye, fp = false) {
     if (area === "home") {
-      actor.visible = false;
+      actor.visible = feet.visible = false;
       lastArea = area;
       return;
     }
@@ -10991,6 +10998,8 @@ function makeFamily(T, scene, exterior, grandma, separate = false) {
     actor.visible =
       Math.hypot(x - player.x, y - player.y) > 0.68 &&
       Math.hypot(x * mirror - eye.position.x, -y - eye.position.z) > 0.87;
+    feet.visible = actor.visible;
+    if (feet.visible) alignFootShadow(feet, actor.position, exterior, area !== "street");
   }
   follow.actor = actor;
   return follow;
@@ -15402,6 +15411,8 @@ function explore(root, canvas, gl, wet, point = null) {
     });
   }
   const assist = makeAssistedWalk(root, p, on);
+  const feedback = root.classList.contains("firstTrip") && !g.roadPractice
+    ? tripFeedback.home(root, T, eye, on, second) : null;
   const updatePocket = pocketWalk.attach(root);
   let walkGoal = null,
     waypoint = null;
@@ -15437,12 +15448,14 @@ function explore(root, canvas, gl, wet, point = null) {
   function toggleAssistance() {
     if (layer.open || mapLarge || celebrating || planner?.open) return;
     if (assist.running) {
+      tripFeedback.step(false);
       assist.set(false);
       canvas.focus({ preventScroll: true });
       return;
     }
     if (!wet && !picked) return taskList();
     if (hint.hidden || !assistGoal()) return;
+    tripFeedback.step(true);
     controlsOff();
     focusAngle = null;
     assist.set(true);
@@ -16090,6 +16103,10 @@ function explore(root, canvas, gl, wet, point = null) {
       }
     }
     markers();
+    if (feedback) feedback.sync(
+      area, targets, walkGoal, active, !count.hidden && !!count.textContent,
+      pocketWalk.small.matches && !firstMove && !assist.running && town.items?.screen?.visible
+    );
     if (area === "home") scout?.show(walkGoal, active, assist.running || stride > 0.16, fp, clock);
     updatePocket?.(area === "street" && !excursion ? null : walkGoal, active);
     if (assist.running && hint.hidden) {
@@ -16121,6 +16138,7 @@ function explore(root, canvas, gl, wet, point = null) {
   }
   function dispose() {
     disposed = true;
+    feedback?.reset();
     effects.release();
     television?.release();
     cancelAnimationFrame(frameId);
@@ -16129,6 +16147,7 @@ function explore(root, canvas, gl, wet, point = null) {
     controller.abort();
     const resources = new Set([light.shadow]);
     scene.traverse((o) => {
+      if (o.isInstancedMesh) resources.add(o);
       if (o.geometry) resources.add(o.geometry);
       if (o.material) {
         resources.add(o.material);
@@ -16149,6 +16168,7 @@ function explore(root, canvas, gl, wet, point = null) {
     if (next === "school" && area === "street" && decisions?.pending && point?.area !== "school") return;
     dismiss();
     scout?.stop();
+    feedback?.reset();
     controlsOff();
     const previous = area;
     if (previous === "street" && (next === "school" || next === "library") && trip)
@@ -16306,7 +16326,7 @@ function explore(root, canvas, gl, wet, point = null) {
         : "避難所を探索"
       : atHome
         ? urgent() || packed()
-          ? "玄関から出発"
+          ? packed() && !g.ready && !urgent() ? "玄関へ" : "玄関から出発"
           : "持ち物"
         : g.registered
           ? "Ｂ－２へ移動"
@@ -16571,7 +16591,8 @@ function explore(root, canvas, gl, wet, point = null) {
     const newTeam = !notebook.adventures().earned.includes("buddy");
     const withHaru = scout?.collect(m);
     g.kit.push(m.key);
-    tone(968, 0.15);
+    if (feedback) feedback.picked(m, town.items[m.key]);
+    else tone(968, 0.15);
     refreshRoom();
     if (m.key === "phone" && second) {
       return openSheet(
@@ -16944,7 +16965,7 @@ function walkCommand(key) {
     return true;
   }
   if (key === "walkPocket") { pocketWalk.menu(); return true; }
-  if (key === "watchTV") {
+  if (key === "watchTV" || key === "pointTV") {
     walking.pause();
     openRiverTV();
   } else if (key === "taskList") walking.taskList();
@@ -40727,6 +40748,177 @@ function stageShelf(learn = false) {
 ;
 "use strict";
 
+// Home, street and the finish screen use the same short cues. All sound
+// passes through the existing audio gate, including when the app is hidden.
+const tripFeedback = (() => {
+  function step(starting) {
+    tone(starting ? 560 : 360, 0.061, 0, 0.022);
+  }
+  function choice(accepted) {
+    tone(accepted ? 850 : 295, accepted ? 0.095 : 0.11, 0, 0.027);
+  }
+
+  function home(root, T, eye, on, second) {
+    const count = root.querySelector("#count");
+    const kit = document.createElement("span");
+    kit.className = "tripKit";
+    kit.hidden = true;
+    kit.setAttribute("role", "img");
+    count.after(kit);
+    const codes = second ? ["phone", "water", "meds"] : ["phone", "meds", "water"];
+    const slots = new Map();
+    const projected = new T.Vector3();
+    const marker = document.createElement("button");
+    marker.className = "tvPointer";
+    marker.hidden = true;
+    marker.type = "button";
+    marker.dataset.act = "pointTV";
+    marker.setAttribute("aria-label", "テレビで川を確認");
+    marker.innerHTML =
+      '<svg viewBox="0 0 30 24" width="30" height="24" aria-hidden="true"><path fill="#0c2951" d="M8 0h14v6h7v6h-3v3h-3v3h-3v3h-3v3h-4v-3h-3v-3H7v-3H4v-3H1V6h7z"/><path fill="#ffce27" d="M11 3h8v6h6v2h-3v3h-3v3h-3v3h-2v-3h-3v-3H8v-3H5V9h6z"/><path fill="#fff4b2" d="M12 4h6v3h-6z"/></svg>';
+    // mountPins rebuilds the marker layer on room changes, so the pointer
+    // lives independently of the ordinary distance labels.
+    root.append(marker);
+    let signature = "",
+      flight = null,
+      pending = null;
+    function reset() {
+      flight?.remove();
+      flight = null;
+      pending = null;
+      marker.hidden = true;
+      kit.hidden = true;
+      signature = "";
+    }
+    function sync(area, targets, goal, near, show, canPoint) {
+      if (area !== "home") return;
+      const tv = canPoint && goal?.key === "tv" && near !== goal;
+      if (tv) {
+        projected.set(-3.51, 2.36, 0.75).project(eye);
+        const x = (1 + projected.x) * 0.5 * root.clientWidth,
+          y = (1 - projected.y) * 0.5 * root.clientHeight;
+        marker.hidden =
+          root.dataset.scout === "looking" || root.dataset.scout === "found" ||
+          projected.z < 0 ||
+          projected.z > 1 ||
+          x < 15 ||
+          x > root.clientWidth - 15 ||
+          y < 128 ||
+          y > root.clientHeight - 116;
+        if (!marker.hidden) {
+          marker.style.left = Math.round(x) + "px";
+          marker.style.top = Math.round(y) + "px";
+        }
+      } else marker.hidden = true;
+      if (!show) {
+        if (!kit.hidden) kit.hidden = true;
+        pending = null;
+        return;
+      }
+      if (!slots.size) {
+        for (const key of codes) {
+          const item = targets.find((t) => t.key === key);
+          const slot = document.createElement("span");
+          slot.dataset.item = key;
+          slot.innerHTML = tile(item.icon, 22);
+          kit.append(slot);
+          slots.set(key, { slot, item });
+        }
+      }
+      if (kit.hidden) kit.hidden = false;
+      const key = g.kit.length + "|" + goal?.key;
+      if (signature !== key) {
+        signature = key;
+        const descriptions = [];
+        for (const [code, { slot, item }] of slots) {
+          const has = g.kit.includes(code);
+          slot.classList.toggle("packed", has);
+          slot.classList.toggle("nextItem", !has && goal?.key === code);
+          descriptions.push(item.name + (has ? "　準備済み" : "　未準備"));
+        }
+        kit.setAttribute("aria-label", descriptions.join("、"));
+      }
+      if (pending && !layer.open) {
+        const info = pending;
+        pending = null;
+        celebrate(info);
+      }
+    }
+    function picked(item, source) {
+      // Store only the visual starting point. The kit itself is already
+      // committed, even if the player opens the map or quits mid-flight.
+      const key = item.key;
+      if (!codes.includes(key)) return;
+      if (source?.geometry) {
+        if (!source.geometry.boundingBox) source.geometry.computeBoundingBox();
+        source.geometry.boundingBox.getCenter(projected);
+        projected.applyMatrix4(source.matrixWorld).project(eye);
+      } else projected.set(2, 2, 2);
+      pending = {
+        key,
+        x: (1 + projected.x) / 2,
+        y: (1 - projected.y) / 2,
+        behind: projected.z < 0 || projected.z > 1,
+      };
+      tone(840 + g.kit.length * 54, 0.104, 0, 0.035);
+      if (g.kit.length === 3) tone(1210, 0.106, 0.084, 0.023);
+    }
+    function celebrate({ key, x, y, behind }) {
+      const { slot, item } = slots.get(key);
+      if (reduced.matches || !slot.animate || document.hidden) return;
+      const dest = slot.getBoundingClientRect(),
+        r = root.getBoundingClientRect();
+      if (!dest.width || !r.width || !r.height) return;
+      const endX = dest.x + dest.width / 2 - r.x,
+        endY = dest.y + dest.height / 2 - r.y;
+      const inFrame = !behind && x > 0.04 && x < 0.96 && y > 0.1 && y < 0.88;
+      const fromX = r.width * (inFrame ? x : 0.54),
+        fromY = r.height * (inFrame ? y : 0.62);
+      const at = (u, v, s) =>
+        "translate(" + Math.round(u - 18) + "px," + Math.round(v - 18) + "px) scale(" + s + ")";
+      const bubble = document.createElement("span");
+      bubble.className = "kitFlight";
+      bubble.setAttribute("aria-hidden", "true");
+      bubble.innerHTML = tile(item.icon, 25);
+      flight?.remove();
+      flight = bubble;
+      root.append(bubble);
+      const anim = bubble.animate(
+        [
+          { transform: at(fromX, fromY, 0.76), opacity: 0 },
+          { transform: at(fromX, fromY - 13, 1.09), opacity: 1, offset: 0.2 },
+          {
+            transform: at(endX + (fromX - endX) * 0.54, Math.min(fromY - 24, (fromY + endY) * 0.47), 0.96),
+            opacity: 1,
+            offset: 0.61,
+          },
+          { transform: at(endX, endY, 0.55), opacity: 0.9 },
+        ],
+        { duration: 328, easing: "cubic-bezier(.26,.05,.35,1)" },
+      );
+      anim.oncancel = anim.onfinish = () => {
+        bubble.remove();
+        if (flight === bubble) flight = null;
+      };
+      slot.animate([{ transform: "scale(1)" }, { transform: "scale(1.2)" }, { transform: "scale(1)" }], {
+        duration: 172,
+        delay: 287,
+      });
+    }
+    on(document, "visibilitychange", () => {
+      if (document.hidden) {
+        flight?.remove();
+        pending = null;
+      }
+    });
+    return { sync, picked, reset };
+  }
+  return { home, step, choice };
+})();
+
+;
+"use strict";
+
 const art = (name) => window.voxelPictures?.[name] || "./voxel/art/" + name + ".webp";
 const $all = (selector) => [...document.querySelectorAll(selector)];
 const closeButton =
@@ -41377,7 +41569,7 @@ function finish(ok, name, reason) {
   const missed = ok && !(g.studied[evidenceKey()] && g.studied.live);
   const rand = seed(52);
   const confetti = Array.from(
-    { length: 30 },
+    { length: reduced.matches ? 0 : 14 },
     (_, i) =>
       `<i style="left:${i % 2 ? 1 + rand(34) : 64 + rand(34)}%;top:${rand(86)}%;background:${["#ef5257", "#ffb31d", "#12c5a1", "#1686ff"][rand(4)]};animation-delay:-${rand(30) / 10}s"></i>`,
   ).join("");
@@ -41386,7 +41578,7 @@ function finish(ok, name, reason) {
       <section class="summary">
         <div class="row"><b class="tag">${complete ? "QUEST CLEAR" : next ? "STAGE 01 CLEAR" : "TRY AGAIN"}</b>${voiceButton()}${soundButton()}${settingsButton()}</div>
         <div class="resultHead"><div class="medal">${ok ? confetti + `<img src="${art("cup")}" alt="トロフィー">` : tile("warn", 91)}</div>
-        <div><h2>${name}</h2><div class="score"><strong>${total}</strong> / ${complete ? 100 : 50} 点</div></div></div>
+        <div><h2>${name}</h2><div class="score"><strong>${total}</strong> / ${complete ? 100 : 50} 点${ok ? '<span aria-hidden="true" class="scoreTrack" style="--portion:' + Math.min(1,total/(complete?100:50)) + '"></span>' : ''}</div></div></div>
         ${ok && result.log.some(e => e.label === "道のたんてい") ? `<div class="roadAward">${tile("map",32)}<div>道のたんてい　バッジ獲得<small>水で${g.id===2?"マンホールのふた":"横断歩道"}がかくれた道を避けたよ。</small></div></div>` : ""}
         ${ok && g.story ? streetChoices.summary() : ""}
         <p class="reason">${reason}</p>
@@ -41471,7 +41663,8 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (key !== "enlarge") stopVoice();
-  tone(680, 0.078, 0, 0.027);
+  const collecting = key === "inspect" && ["phone", "meds", "water"].includes(btn.closest(".firstTrip")?.dataset.near);
+  if (!collecting) tone(680, 0.078, 0, 0.027);
   if (["tokyoLevel", "tokyoRain", "tokyoTv", "tokyoCamera"].includes(key) || key.startsWith("tokyoTwin")) {
     const gauge = key === "tokyoLevel" ? "w" : key === "tokyoRain" ? "r" : "c";
     const i = tokyoDesk.find(gauge, "渋谷橋", "渋谷区");
