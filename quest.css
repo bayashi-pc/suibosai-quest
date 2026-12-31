@@ -16893,3 +16893,159 @@ dialog.stageDialog {
     white-space: nowrap;
   }
 }
+
+.pocketDoors .pocketPlay small {
+  display: block;
+  color: #44330b;
+  font-size: clamp(11px, 0.51em, 16px);
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  margin-top: 3px;
+  text-shadow: none;
+}
+.pocketDoors .pocketPlay svg {
+  display: block;
+}
+.pocketDoors .pocketPlay {
+  padding-block: 0 4px;
+  gap: 0.6em;
+}
+.pocketDoors .pocketPlay .startVoxel {
+  text-shadow: none;
+}
+@media (max-height: 520px) {
+  .pocketDoors .pocketPlay small {
+    display: none;
+  }
+}
+.tripSteps {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  margin: 5px 0 1px;
+  white-space: nowrap;
+  color: #4b6580;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1.35;
+}
+.tripSteps span {
+  border-radius: 5px;
+  padding: 2px 6px;
+  background: #e3edf2;
+}
+.tripSteps .done {
+  background: #d5f7ec;
+  color: #08634d;
+}
+.tripSteps [aria-current] {
+  color: #092643;
+  background: #ffdd56;
+  box-shadow: inset 0 -2px #f1a820;
+}
+.tripSteps i {
+  font-style: normal;
+  color: #6a8296;
+  font-size: 1.17em;
+}
+.sheetBody .tripSteps {
+  margin: 4px 0 12px;
+  gap: 8px;
+  font-size: clamp(14px, 3.8vw, 19px);
+}
+.sheetBody .tripSteps span {
+  padding: 5px 9px;
+}
+.sheetBody .priorityTarget {
+  border-color: #bf7910;
+  background: #fff3c2;
+}
+.walkView.firstTrip .expedition h1 {
+  font-size: clamp(15px, 1.64vw, 21px);
+}
+.walkView.firstTrip .tvShortcut:not(.anchored) {
+  top: calc(var(--top-walk) + 118px);
+}
+.walkView.firstTrip.indoors .markerLayer .landmark:not(.nextPin) {
+  display: none;
+}
+.walkView.firstTrip .markerLayer .nextPin {
+  border-color: #092b4c;
+  background: #ffdf55;
+}
+.firstTrip .guideGo span {
+  white-space: nowrap;
+}
+.firstTrip .guideGo {
+  min-width: 9em;
+}
+.firstTrip .guideLabel {
+  font-variant-numeric: tabular-nums;
+}
+.walkView.firstTrip .guideTurn .guideNeedle {
+  transition: none;
+}
+.hkDirections .hkDistance {
+  line-height: 1.25;
+  text-wrap: balance;
+}
+@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
+  .firstTrip .tripSteps {
+    font-size: clamp(10px, 2.95vw, 13px);
+    margin-top: 3px;
+    gap: 3px;
+  }
+  .firstTrip .tripSteps span {
+    padding: 2px 4px;
+  }
+  .firstTrip .guideGo {
+    min-width: 0;
+  }
+  .walkView.firstTrip .walkHint .guideGo {
+    font-size: clamp(14px, 4.1vw, 19px);
+  }
+  .walkView.firstTrip .guideTurn {
+    min-height: 35px;
+    gap: 4px;
+  }
+  .walkView.firstTrip .guideTurn .guideLabel {
+    font-size: clamp(11px, 3.5vw, 14px);
+  }
+  .walkView.firstTrip .expedition {
+    padding-top: 4px;
+    padding-bottom: 5px;
+  }
+  .walkView.firstTrip .expedition h1 {
+    font-size: clamp(13px, 3.78vw, 18px);
+  }
+  .walkView.firstTrip .expedition small {
+    font-size: clamp(10px, 2.85vw, 12px);
+  }
+  .hkDirections .hkDistance {
+    font-size: 12px;
+    max-width: 7em;
+    white-space: normal;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .firstTrip .expedition .tripSteps {
+    font-size: 10px;
+  }
+  .walkView.firstTrip .walkHint .guideGo {
+    font-size: 14px;
+  }
+}
+@media (max-width: 354px) {
+  .walkView.firstTrip .guideGo .tile {
+    width: 20px;
+    height: 20px;
+  }
+  .walkView.firstTrip .walkHint .guideGo {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .firstTrip .tripSteps span {
+    padding: 2px;
+  }
+}
