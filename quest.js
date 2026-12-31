@@ -9899,6 +9899,341 @@ function nightReview() {
 ;
 "use strict";
 
+function roadConditions(T, exterior, second) {
+  // The map, the two recordings and the outdoor walk share these meshes.
+  // This is a fictional animation. No rainfall-to-flood-depth conversion.
+  const group = new T.Group();
+  exterior.land.parent.add(group);
+  group.scale.x = exterior.mirror;
+  const pavement = [],
+    water = [],
+    flecks = [],
+    rnd = seed(1492);
+  for (const x of [1, 20]) {
+    // Pixel-art cast iron covers and amber safety posts at both crossings.
+    if (second) {
+      const cover = [
+        "...ooooo...",
+        "..o#####o..",
+        ".o#=====#o.",
+        "o#==#=#==#o",
+        "o#=#===#=#o",
+        "o#===o===#o",
+        "o#=#===#=#o",
+        "o#==#=#==#o",
+        ".o#=====#o.",
+        "..o#####o..",
+        "...ooooo...",
+      ];
+      for (let i = 0; i < 11; i++)
+        for (let j = 0; j < 11; j++) {
+          const c = { o: "f9bd4d", "#": "112131", "=": "354554" }[cover[i][j]];
+          if (c)
+            pavement.push([
+              x + 0.85 + (i - 5) * 0.094,
+              -5.47 + (j - 5) * 0.094,
+              0.014,
+              0.095,
+              0.095,
+              0.016,
+              c,
+            ]);
+        }
+    }
+    for (const side of [-1, 1])
+      for (const y of [-4.57, -2.95, 3.24]) {
+        const a = x + side * 2.76;
+        pavement.push(
+          [a, y, 0.12, 0.26, 0.26, 0.08, "223248"],
+          [a, y, 0.2, 0.16, 0.16, 0.72, "f8952f"],
+          [a, y, 0.72, 0.17, 0.17, 0.11, "fff9c5"],
+          [a, y, 0.92, 0.17, 0.17, 0.04, "ffd96c"],
+        );
+      }
+  }
+  exterior.batch(pavement, group, false);
+  const pond = new T.Group();
+  pond.position.set(1, 0, 3.8);
+  group.add(pond);
+  // Irregular shoreline. A front spreads across the near crossing, then reaches the kerb.
+  for (let i = -7; i <= 7; i++) {
+    const edge = Math.pow(Math.abs(i) / 7, 3);
+    const far = 9.34 - edge * 1.5 + rnd(12) * 0.06;
+    const near = -10.25 + edge * 1.7 - rnd(9) * 0.12;
+    water.push([i * 0.47, (far + near) / 2, -0.36, 0.472, far - near, 0.36, "9e6842"]);
+  }
+  for (let i = 0; i < 330; i++) {
+    const x = (rnd(600) - 300) / 100,
+      y = rnd(1630) / 100 - 8.4;
+    const hue = ["874f33", "c18150", "ae7149", "bc7446", "dca263", "ffe2a1"][rnd(6)];
+    flecks.push([x, y, 0.002 + rnd(10) * 0.0015, 0.07 + rnd(15) / 100, 0.16 + rnd(50) / 100, 0.009, hue]);
+  }
+  for (let i = 0; i < 68; i++) {
+    const x = rnd(590) / 100 - 2.95,
+      y = rnd(1600) / 100 - 8.2;
+    const r = rnd(9) * 0.01 + 0.07,
+      c = i % 3 ? "ddaf77" : "ffecc2";
+    for (const s of [-1, 1])
+      flecks.push(
+        [x, y + s * r, 0.024, r * 1.45, 0.031, 0.008, c],
+        [x + s * r, y, 0.024, 0.031, r * 1.45, 0.008, c],
+      );
+  }
+  exterior.batch(water, pond, false);
+  const foam = exterior.batch(flecks, pond, false);
+  return function showRoadAt(fraction) {
+    pond.visible = fraction > 0;
+    const spread = 1 - Math.pow(1 - fraction, 1.7);
+    pond.scale.set(0.03 + 0.97 * spread, 1, 0.09 + 0.91 * spread);
+    pond.position.y = 0.05 + fraction * (second ? 0.24 : 0.16);
+    foam.position.z = 0.48 * fraction;
+  };
+}
+
+function makeRoadSurvey(T, panel, scene, exterior, choices, second, onFound) {
+  const showRoadAt = roadConditions(T, exterior, second);
+  showRoadAt(1);
+  const camera = new T.PerspectiveCamera(43, 1, 0.06, 260);
+  const sheet = document.createElement("section");
+  sheet.className = "roadSurvey";
+  sheet.hidden = true;
+  sheet.setAttribute("aria-label", "道路カメラで道を見くらべる");
+  const target = second ? "マンホールのふた" : "横断歩道の白い線";
+  const streaks = seed(551);
+  const rain = Array.from(
+    { length: 96 },
+    () => "M" + streaks(600) + " " + streaks(500) + "l" + (second ? -5 : -2) + " " + (6 + streaks(10)),
+  ).join(" ");
+  sheet.innerHTML = `<div class="surveyBox">
+    <header><button class="surveyBack" aria-label="経路の地図に戻る">${icon("return", 20)}地図</button>
+      <span>${icon("camera", 19)}${g.roadPractice ? (second ? "台風編　訓練 2 / 2" : "豪雨編　訓練 1 / 2") : "道路カメラ　訓練映像"}</span>
+      <h2 tabindex="-1">水で${target}がかくれたのは？</h2>
+      <div class="roadGraph" hidden></div>
+    </header>
+    <div class="roadFeeds">${choices
+      .map(
+        ({ id, name }) => `<button class="roadFeed route${id}" data-road="${id}">
+      <canvas aria-hidden="true"></canvas>
+      <svg aria-hidden="true" viewBox="0 0 600 500" preserveAspectRatio="none"><path d="${rain}" fill="none" stroke="#e7faff" stroke-width="1.7"/></svg>
+      <span><b>${id}</b>${name}</span><time></time>
+      <i class="roadDescription"></i>
+    </button>`,
+      )
+      .join("")}</div>
+    <div class="surveyConsole">
+      <div class="surveyReel">
+        <button data-scan="past">${stage().step}分前</button>
+        <input aria-label="２つの道の映像を同時に動かす" type="range" min="0" max="100" value="100">
+        <button data-scan="now">今</button>
+        <button data-scan="play">${icon("play", 14)}再生</button>
+      </div>
+      <p role="status" class="surveyHint"></p>
+    </div>
+  </div>`;
+  panel.append(sheet);
+  const get = (q) => sheet.querySelector(q);
+  const lens = choices.map((choice) => {
+    const btn = get(`[data-road="${choice.id}"]`),
+      canvas = btn.querySelector("canvas");
+    btn.onclick = () => pick(choice.id);
+    return {
+      choice,
+      canvas,
+      ctx: canvas.getContext("2d", { alpha: false }),
+      time: btn.querySelector("time"),
+      description: btn.querySelector(".roadDescription"),
+    };
+  });
+  const slider = get("input"),
+    hint = get(".surveyHint"),
+    play = get('[data-scan="play"]');
+  const launch = panel.querySelector(".planScan");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let at = 100,
+    last = -1,
+    start = null,
+    playing = false,
+    size = "";
+  function seek(percent, auto = false) {
+    if (playing !== auto) {
+      playing = auto;
+      sheet.classList.toggle("rolling", auto);
+      play.innerHTML = auto ? `${icon("stop", 14)}停止` : `${icon("play", 14)}再生`;
+    }
+    at = percent;
+    slider.value = percent;
+    slider.style.setProperty("--at", percent + "%");
+    const time = timeBefore(Math.round(stage().step * (1 - percent / 100)));
+    slider.setAttribute("aria-valuetext", time);
+    for (const view of lens) {
+      view.time.textContent = (percent === 100 ? "今　" : "") + time;
+      view.description.textContent =
+        percent !== 100 ? "記録映像" : view.choice.hill ? `${target}が見える` : "茶色い水で路面が見えない";
+    }
+    for (const b of sheet.querySelectorAll("[data-scan]:not([data-scan=play])"))
+      b.setAttribute("aria-pressed", b.dataset.scan === "past" ? percent === 0 : percent === 100);
+  }
+  const replay = () => {
+    start = null;
+    seek(0, true);
+  };
+  get('[data-scan="past"]').onclick = () => seek(0);
+  get('[data-scan="now"]').onclick = () => seek(100);
+  slider.oninput = () => seek(+slider.value);
+  slider.onpointerdown = () => seek(at);
+  play.onclick = () => {
+    if (playing) return seek(at);
+    if (at === 100 || !at) return replay();
+    start = performance.now() - 480 - at * 32;
+    seek(at, true);
+  };
+  function open() {
+    stopVoice();
+    const exit = g.roadPractice && !panel.classList.contains("rethink");
+    const back = get(".surveyBack");
+    back.innerHTML = icon("return", 20) + (exit ? "終了" : "地図");
+    back.setAttribute("aria-label", exit ? "練習を終える" : "経路の地図に戻る");
+    sheet.hidden = false;
+    panel.classList.add("inspecting");
+    sheet.scrollTop = 0;
+    const key = evidenceKey(),
+      graph = get(".roadGraph");
+    graph.hidden = !(g.studied[key] && g.studied.live);
+    graph.innerHTML = `${icon("check", 16)}テレビの記録　${dataName()}　${value(key, 1)} → ${value(key)}${second ? "%" : " mm"}`;
+    last = -1;
+    size = "";
+    hint.classList.remove("clue");
+    hint.textContent = "水でかくれた方の映像を選ぼう";
+    if (reduce.matches) seek(100);
+    else replay();
+    get("h2").focus({ preventScroll: true });
+  }
+  function close() {
+    sheet.hidden = true;
+    panel.classList.remove("inspecting");
+    showRoadAt(1);
+    launch.focus({ preventScroll: true });
+  }
+  get(".surveyBack").onclick = () => walking.cancelPlan();
+  launch.onclick = open;
+  function pick(id) {
+    if (sheet.hidden) return;
+    const route = choices.find((c) => c.id === id);
+    if (!route) return;
+    if (at < 65) {
+      seek(100);
+      hint.textContent = "今の映像だよ。水でかくれたのはどっち？";
+      return;
+    }
+    if (route.hill) {
+      seek(100);
+      hint.classList.add("clue");
+      hint.textContent = second
+        ? `${id}には丸いふたが見えるよ。もう一方は？`
+        : `${id}は白い線が見えるよ。もう一方は？`;
+      return;
+    }
+    close();
+    onFound(target);
+  }
+  // Reuse the walking renderer. Only the river-side image changes while
+  // scrubbing. The two canvases hold the last frame when paused.
+  function draw(renderer) {
+    if (playing) {
+      const t = performance.now();
+      if (start === null) start = t;
+      const frame = Math.min(100, Math.max(0, Math.floor((t - start - 480) / 32)));
+      if (frame !== at) seek(frame, frame < 100);
+    }
+    const surface = renderer.domElement,
+      sample = lens[0].canvas;
+    const aspect = sample.clientWidth / Math.max(1, sample.clientHeight);
+    if (!aspect) return;
+    const w = Math.floor(
+      Math.min(1024, surface.width, surface.height * aspect, sample.clientWidth * devicePixelRatio),
+    );
+    const h = Math.floor(w / aspect);
+    if (!w || !h) return;
+    const stamp = `${w}x${h}`;
+    if (at === last && size === stamp) return;
+    const previous = scene.fog;
+    scene.fog = new T.FogExp2(0xadc4d6, 0.024);
+    const scale = renderer.getPixelRatio();
+    renderer.setViewport(0, 0, w / scale, h / scale);
+    camera.aspect = w / h;
+    camera.fov =
+      (2 *
+        Math.atan(Math.tan(((second ? 39 : 42) * Math.PI) / 360) * Math.max(1, 1.36 / camera.aspect)) *
+        180) /
+      Math.PI;
+    camera.updateProjectionMatrix();
+    showRoadAt(at / 100);
+    try {
+      for (const { choice, canvas, ctx } of lens) {
+        if (choice.hill && stamp === size) continue;
+        const x = choice.hill ? 20 : 1,
+          m = exterior.mirror;
+        camera.position.set(m * (x + (second ? 1.92 : 1.45)), second ? 3.08 : 3.48, second ? 9.05 : 9.5);
+        camera.lookAt(m * (x + (second ? 0.65 : 0)), second ? 0.25 : 0.45, second ? 4.63 : 2.0);
+        renderer.render(scene, camera);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        ctx.drawImage(surface, 0, surface.height - h, w, h, 0, 0, w, h);
+      }
+      last = at;
+      size = stamp;
+    } finally {
+      renderer.setViewport(0, 0, surface.width / scale, surface.height / scale);
+      scene.fog = previous;
+    }
+  }
+  return {
+    open,
+    draw,
+    close,
+    pick,
+    get active() {
+      return !sheet.hidden;
+    },
+  };
+}
+
+// Short version for classrooms. Never writes the story's checkpoint.
+function startRoadPractice(id) {
+  if (walking) return;
+  dismiss();
+  prepareStage(id, true);
+  g.roadPractice = true;
+  startWalk(true);
+  if (!walking) g.roadPractice = false;
+}
+function endRoadPractice(done) {
+  const second = g.id === 2;
+  stopVoice();
+  walking.dispose();
+  walking = null;
+  g.roadPractice = false;
+  title();
+  if (!done) return;
+  const finding = second
+    ? "水の下では、マンホールのふたが外れていても分からないよ。"
+    : "横断歩道の白い線がかくれたね。水がたまると、みぞや段差も見えなくなるよ。";
+  openSheet(
+    second ? "道のたんてい、２問クリア！" : "豪雨編クリア！",
+    `<div class="roadAward">${tile("map", 38)}<div>道のたんてい　${second ? "２ / ２" : "１ / ２"}<small>水のたまった道を避けられたよ</small></div></div>
+     <p>${finding}</p>
+     ${second ? '<p class="note">この映像は架空の町の訓練用だよ。実際の避難では、まわりの状況と市区町村からの情報も大人と確認しよう。</p>' : ""}
+     ${second ? primary("roadStory", "自宅から避難をはじめる", "play") + secondary("roadRound1", "もう一度練習する") : primary("roadRound2", "次は台風編に挑戦")}
+     ${secondary("close", "タイトルに戻る")}`,
+    false,
+  );
+}
+
+;
+"use strict";
+
 // The front-door route decision uses the actual outdoor scene and road
 // elevations. Lettering follows screen order, even in the mirrored town.
 function makeRouteView(T, root, scene, exterior, stageTwo) {
@@ -9919,19 +10254,24 @@ function makeRouteView(T, root, scene, exterior, stageTwo) {
   ];
   const routeBtn = (route, sign = false) =>
     `<button class="route${route.id} ${sign ? "planSign" : "planBtn"}" data-act="way${route.id}" aria-label="${route.id}　${route.name}"><b>${route.id}</b>${sign ? "" : `<span>${route.name}</span>${icon("next", 18)}`}</button>`;
-  const [time, weather, warning] = eventNow();
   panel.innerHTML = `<div class="planQuestion">
-    <small>訓練　${time}　${weather}${warning ? "　" + warning : ""}</small>
-    <h2>学校まで、どちらの道を通る？</h2>
+    <small></small>
+    <h2></h2>
   </div>
-  <button class="planCancel" data-act="cancelPlan">${icon("return", 20)}<span>玄関</span></button>
+  <button class="planCancel" aria-label="玄関に戻る" data-act="cancelPlan">${icon("return", 20)}<span>玄関</span></button>
+  <div class="planClosed" hidden>${icon("close",24)}通れない</div>
   <div class="planSpot planStart">${tile("home", 28)}自宅</div>
   <div class="planSpot planEnd">${tile("flag", 28)}高台の学校</div>
   ${choices.map((route) => routeBtn(route, true)).join("")}
+  <button class="planScan" aria-label="道を見くらべる">${tile("camera", 27)}<span>道を見くらべる</span></button>
   <div class="planBar"><div role="status" class="planNote" hidden></div>
     <div>${choices.map((route) => routeBtn(route)).join("")}</div>
   </div>`;
   const get = (selector) => panel.querySelector(selector);
+  if (g.roadPractice) {
+    get(".planCancel span").textContent = "終了";
+    get(".planCancel").setAttribute("aria-label", "練習を終える");
+  }
   const note = get(".planNote"),
     heading = get("h2");
   const hill = choices.find((c) => c.hill),
@@ -9977,35 +10317,43 @@ function makeRouteView(T, root, scene, exterior, stageTwo) {
     const segments = [make(border, 21), make(surface, 22), make(stripes, 23)];
     return { x, id: route.id, segments, sign: get(".planSign.route" + route.id) };
   });
-  const danger = exterior.batch(
-    [[0.6 * mirror, -5.04, 0.23, 5.55, 21.67, 0.08, "b25425"]],
-    routes,
-    false,
-    new T.MeshBasicMaterial({ color: 0xb14713, transparent: true, opacity: 0.43, depthWrite: false }),
-  );
+  const closed = get(".planClosed");
+  const survey = makeRoadSurvey(T, panel, scene, exterior, choices, stageTwo, target => {
+    observed = target;
+    blockLowRoad();
+  });
   const skyFog = scene.fog;
   let open = false,
+    observed = "",
+    checkedAt = "",
     wrong = false;
   function show() {
     if (open) return;
     open = true;
+    if (checkedAt !== now()) observed = "";
+    checkedAt = now();
+    const [time, weather, warning] = eventNow();
+    get(".planQuestion small").innerHTML = `<span>訓練　${time}　${weather}</span>${warning ? " <span>" + warning + "</span>" : ""}`;
     wrong = false;
     note.hidden = true;
-    heading.textContent = "学校まで、どちらの道を通る？";
+    heading.textContent = "学校へは、どの道を通る？";
     panel.classList.remove("rethink");
     root.classList.add("planning");
     panel.hidden = false;
     scene.fog = null;
     routes.visible = true;
-    danger.visible = false;
+    closed.hidden = true;
     for (const obj of lines) obj.visible = true;
     exterior.arrows.visible = false;
     for (const m of exterior.targets) m.ring.visible = false;
     for (const el of panel.querySelectorAll("[data-act^=way]")) el.disabled = false;
-    get(".planBtn.routeA").focus({ preventScroll: true });
+    if (g.roadPractice && !observed) survey.open();
+    else if (observed) blockLowRoad();
+    else get(".planScan").focus({ preventScroll: true });
   }
   function hide() {
     if (!open) return;
+    if (survey.active) survey.close();
     open = false;
     scene.fog = skyFog;
     routes.visible = false;
@@ -10018,27 +10366,42 @@ function makeRouteView(T, root, scene, exterior, stageTwo) {
     if (!open) return false;
     if (id === hill.id) {
       hide();
+      if (observed) {
+        notebook.earn("roadEye");
+        log("道のたんてい", `道路カメラで${observed}が水にかくれるのを見つけました。水の下の段差やみぞは見えません。`);
+      }
       log(
         "住宅街の坂道を選択",
-        wrong
+        observed
+          ? "２本の道を見くらべて、出発前に水のたまった道を避けました。"
+          : wrong
           ? "川沿いの道の危険に気づき、出発前に経路を見直しました。"
           : "川から離れ、まだ冠水していない道を確認しました。",
       );
       return true;
     }
-    if (id !== low.id) return false;
+    if (id !== low.id || observed) return false;
     wrong = true;
-    danger.visible = true;
-    heading.textContent = "川に近い道に水がたまっているよ";
-    panel.classList.add("rethink");
-    note.textContent = "低い道は通れないよ。まだ水の来ていない坂道を選ぼう。";
-    note.hidden = false;
-    for (const el of panel.querySelectorAll(".route" + low.id)) el.disabled = true;
-    for (const obj of blueprints.find((q) => q.id === low.id).segments) obj.visible = false;
-    get(".planBtn.route" + hill.id).focus({ preventScroll: true });
+    blockLowRoad();
     return false;
   }
+  function blockLowRoad() {
+    closed.hidden = false;
+    heading.textContent = observed ? "発見！ 水で足もとが見えない" : "川沿いの道に水がたまったよ";
+    panel.classList.add("rethink");
+    note.textContent = low.id + "は通れないよ。水のない道を選ぼう。";
+    note.hidden = false;
+    for (const el of panel.querySelectorAll('[data-act="way' + low.id + '"]')) el.disabled = true;
+    for (const obj of blueprints.find((q) => q.id === low.id).segments) obj.visible = false;
+    get(".planBtn.route" + hill.id).focus({ preventScroll: true });
+  }
   function draw(renderer) {
+    if (survey.active) {
+      routes.visible = false;
+      survey.draw(renderer);
+      return;
+    }
+    routes.visible = true;
     const w = root.clientWidth,
       h = root.clientHeight,
       ratio = w / h;
@@ -10057,9 +10420,10 @@ function makeRouteView(T, root, scene, exterior, stageTwo) {
       node.style.left = (loc.x + 1) * w * 0.5 + "px";
       node.style.top = (1 - loc.y) * h * 0.5 + "px";
     }
-    pin(get(".planStart"), 12.45, -10.2, 7.42);
+    pin(get(".planStart"), 12.45, -12.1, 6.1);
     pin(get(".planEnd"), 12.12, 25.4, 10.24);
-    for (const path of blueprints) pin(path.sign, path.x, 2, 0.84);
+    if (!closed.hidden) pin(closed, 1, -0.45, 1.25);
+    for (const path of blueprints) pin(path.sign, path.x, h < 560 ? 7 : 3.3, 0.84);
     renderer.render(scene, camera);
   }
   return {
@@ -10067,6 +10431,10 @@ function makeRouteView(T, root, scene, exterior, stageTwo) {
     hide,
     draw,
     decide,
+    survey,
+    get observed() {
+      return !!observed;
+    },
     get open() {
       return open;
     },
@@ -12882,6 +13250,7 @@ function startWalk(wet = false, point = null) {
   if (wet && !station && !g.camp && !g.relay && !upstairs) root.classList.add("firstTrip");
   dialogueHistory.length = 0;
   walking = explore(root, canvas, gl, wet, point);
+  if (wet && g.roadPractice) return walking.depart();
   if (point?.area === "studio") introCue(root, "bcVisit");
   else if (point?.area === "center") introCue(root, "tkStart");
   else if (point?.campus) introCue(root, "classWelcome classHall");
@@ -14439,11 +14808,13 @@ function explore(root, canvas, gl, wet, point = null) {
     streets.visible = true;
     for (const obj of [avatar, pup, friends.shade, friends.paw]) obj.visible = false;
     planner.show();
-    say("plan");
+    if (!g.roadPractice) say("plan");
     planner.draw(renderer);
   }
   function cancelPlan() {
     if (!planner?.open) return;
+    if (g.roadPractice && (!planner.survey.active || !planner.observed)) return endRoadPractice(false);
+    if (planner.survey.active) return planner.survey.close();
     planner.hide();
     town.group.visible = true;
     streets.visible = false;
@@ -14451,10 +14822,13 @@ function explore(root, canvas, gl, wet, point = null) {
     canvas.focus({ preventScroll: true });
   }
   function choose(id) {
+    if (!planner?.open) return;
+    if (planner.survey.active) return planner.survey.pick(id);
     if (!planner?.decide(id)) return say("low");
+    if (g.roadPractice) return endRoadPractice(true);
     friends.shade.visible = friends.paw.visible = true;
     goOut();
-    message("坂道へ出発！　黄色の矢印をたどろう");
+    message(planner.observed ? "「道のたんてい」獲得！ 黄色の矢印へ" : "坂道へ出発！　黄色の矢印をたどろう");
   }
   function goOut() {
     if (!g.ready && !urgent() && (packed() || second)) act(second ? "call" : "prep", true);
@@ -20110,6 +20484,7 @@ const notebook = (() => {
     relay: ["避難所の伝言", "book"],
   };
   const seals = [
+    ["roadEye", "道のたんてい", "map", "道路カメラで水にかくれたものを見つけ、水のない坂道を選ぶ"],
     ["lexicon", "川のことば博士", "book", "ことば図鑑で16問すべてに正解する"],
     ["pipe","地下50ｍの探検家","flag","地下調節池の見学を終えて、先生に発見を報告する"],
     ["confluence","３つの川","map","トンネルで３つの川のマークを発見する"],
@@ -20372,7 +20747,7 @@ const notebook = (() => {
     return trip?.samples?.map((t) => [t.x, t.y, t.h, t.d]) || [];
   }
   function save(point) {
-    if (!walking) return false;
+    if (!walking || (walking.wet && g.roadPractice)) return false;
     const slot = mode(),
       s = point || walking.checkpoint();
     if (!s) return false;
@@ -20646,7 +21021,10 @@ const notebook = (() => {
       dismiss();
       openSheet(
         s[1],
-        `<div class="bigSeal ${data.earned.includes(id) ? "earned" : ""}">${tile(s[2], 82)}<b>${data.earned.includes(id) ? "獲得済み" : "まだ見つけていないよ"}</b></div><p>${s[3]}と、バッジが手に入るよ。</p>${primary("backBook", "手帳に戻る", "return")}`,
+        `<div class="bigSeal ${data.earned.includes(id) ? "earned" : ""}">${tile(s[2], 82)}<b>${data.earned.includes(id) ? "獲得済み" : "まだ見つけていないよ"}</b></div>
+         <p>${s[3]}と、バッジが手に入るよ。</p>
+         ${id === "roadEye" && !walking ? primary("roadRound1", "道を見くらべる　練習２問", "camera") : ""}
+         ${primary("backBook", "手帳に戻る", "return")}`,
         false,
       );
       return true;
@@ -39084,6 +39462,7 @@ function finish(ok, name, reason) {
         <div class="row"><b class="tag">${complete ? "QUEST CLEAR" : next ? "STAGE 01 CLEAR" : "TRY AGAIN"}</b>${voiceButton()}${soundButton()}${settingsButton()}</div>
         <div class="resultHead"><div class="medal">${ok ? confetti + `<img src="${art("cup")}" alt="トロフィー">` : tile("warn", 91)}</div>
         <div><h2>${name}</h2><div class="score"><strong>${total}</strong> / ${complete ? 100 : 50} 点</div></div></div>
+        ${ok && result.log.some(e => e.label === "道のたんてい") ? `<div class="roadAward">${tile("map",32)}<div>道のたんてい　バッジ獲得<small>水で${g.id===2?"マンホールのふた":"横断歩道"}がかくれた道を避けたよ。</small></div></div>` : ""}
         <p class="reason">${reason}</p>
         ${missed ? `<p class="note">安全確保に成功！ 次の訓練では、安全なうちに${dataName()}グラフとカメラでも変化を調べよう。</p>` : ""}
         ${next ? primary("next", "家族で避難する　台風編へ") : complete ? primary("tokyoExplore", "東京の川を調べる") : primary("retry", "このステージに再挑戦")}
@@ -39183,6 +39562,11 @@ document.addEventListener("click", (e) => {
   }
   if (key === "tunnelIntro") return tunnelQuest.intro();
   if (key === "stages") return stageShelf();
+  if (key === "roadRound1" || key === "roadRound2") return startRoadPractice(Number(key.at(-1)));
+  if (key === "roadStory") {
+    dismiss();
+    return initStage(1, true);
+  }
   if (key === "tnHub") return tnHub.open();
   if (key === "aquaIntro") return aquaQuest.intro();
   if (key === "haruIntro") return haruQuest.intro();
@@ -39290,6 +39674,7 @@ if (location.hash === "#studio") bcNews.home();
 if (location.hash === "#tokyo") tokyoDesk.open();
 if (location.hash === "#walk") startWalk();
 if (location.hash === "#quest") initStage(1, true);
+if (location.hash === "#roads") startRoadPractice(1);
 if (location.hash === "#night") initStage(2, true, true);
 if (location.hash === "#camp") campIntro();
 if (location.hash === "#station") stationIntro();
