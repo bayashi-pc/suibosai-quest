@@ -5559,6 +5559,366 @@ function paintToy(canvas, rows, angle = 0.42, tilt = 0.32, palette = {}) {
 ;
 "use strict";
 
+// Bits 0..3 are the original lane, gate, pace and gate symbol. Bit 4 is
+// the obstacle. Old records keep the very same scene and route.
+const roadFork = (() => {
+  const last = new Map();
+  function roll(second) {
+    const layout = Math.floor(Math.random() * 16);
+    const different = last.has(second) ? !last.get(second) : Math.random() < 0.5;
+    last.set(second, different);
+    return layout + (different ? 16 : 0);
+  }
+  const scenes = {
+    water: {
+      alt: "では茶色の水が横断歩道をおおっている。",
+      hint: "にごった水で足元が見えないよ。水の中には入らないで！",
+      risk: "水がたまった道",
+      review: "にごった水で、道路の白い線がかくれていたね。",
+    },
+    spray: {
+      alt: "ではマンホールから雨水が噴き上がっている。",
+      hint: "マンホールから雨水がふき上がっているよ。近づかないで！",
+      risk: "雨水がふき上がる場所",
+      review: "マンホールから雨水がふき上がる場所をよけたよ。",
+    },
+    tree: {
+      alt: "には倒れた木がある。",
+      hint: "倒れた木で道がふさがっているよ。乗りこえずに回り道をしよう。",
+      risk: "倒れた木",
+    },
+    fence: {
+      alt: "には通行止めの赤と白のさくがある。",
+      hint: "赤と白のさくで通行止めだよ。すきまを通るのはやめよう。",
+      risk: "通行止めの場所",
+    },
+  };
+  const kind = (second, layout) => (second ? ["tree", "fence"] : ["water", "spray"])[(layout >> 4) & 1];
+
+  // Add the moving parts directly to the walkable town. The decision view
+  // instances these meshes with the same transforms in a much smaller scene.
+  function details(T, site, parent, key, x) {
+    const motions = [];
+    const shared = [];
+    function piece(rows, move) {
+      const part = site.batch(rows, parent, false);
+      motions.push([part, move]);
+    }
+    function box(...row) {
+      shared.push(row);
+    }
+    if (key === "spray") {
+      const y = -8.62;
+      // Wet, reflective apron. The grate stays in place. A plume of rainwater
+      // is not by itself evidence of a lid failure.
+      const widths = [0.55, 1.12, 1.51, 1.8, 1.93, 1.77, 1.96, 1.82, 1.68, 1.23, 0.73];
+      widths.forEach((w, i) => {
+        const row = y + (i - 5) * 0.24;
+        box(x, row, 0.059, w, 0.24, 0.027, ["428fae", "4b9db5", "4b9fb8"][i % 3]);
+        if (i % 2) box(x - w * 0.39, row, 0.088, 0.19, 0.066, 0.01, "c0eff2");
+      });
+      for (let j = -4; j <= 4; j++) {
+        const w = [1.3, 1.3, 1.14, 0.92, 0.58][Math.abs(j)];
+        box(x, y + j * 0.137, 0.088, w, 0.137, 0.12, "303c50");
+        if (Math.abs(j) < 4)
+          box(x, y + j * 0.137, 0.209, w - 0.09, 0.055, 0.03, "8bafbc");
+      }
+      for (const sign of [-1, 1]) {
+        box(x + sign * 0.25, y, 0.241, 0.072, 1.07, 0.013, "698295");
+        box(x + sign * 0.069, y, 0.24, 0.16, 0.24, 0.67, "c9f4ff");
+      }
+      for (let j = 0; j < 6; j++) {
+        const angle = (j * Math.PI) / 3;
+        const dx = Math.cos(angle), dy = Math.sin(angle);
+        piece(
+          [
+            [0, 0, 0, 0.155, 0.17, 0.55, j % 2 ? "53c8fa" : "82e2ff"],
+            [dx * 0.096, dy * 0.096, 0.49, 0.155, 0.17, 0.31, "b2f3ff"],
+            [dx * 0.15, dy * 0.15, 0.78, 0.11, 0.11, 0.09, "ffffff"],
+          ],
+          (o, t) => {
+            o.position.set(x + dx * 0.22, 0.24, -y - dy * 0.22);
+            o.scale.y = 1.17 + 0.31 * Math.sin(t * 5.6 + j * 2.1);
+          },
+        );
+      }
+      // Individual droplets move along short parabolic arcs.
+      for (let j = 0; j < 12; j++) {
+        const angle = j * 2.4;
+        piece([[0, 0, 0, 0.089, 0.09, 0.135, j % 3 ? "f8fdff" : "7eeaff"]], (o, t) => {
+          const u = (t * 1.1 + 0.37 * j) % 1;
+          const r = 0.14 + u * 0.77;
+          o.position.set(x + Math.cos(angle) * r, 0.89 + 3.55 * u - 4.18 * u * u, -y + Math.sin(angle) * r);
+          o.scale.setScalar(Math.min(1, 5 * u, 7 * (1 - u)));
+        });
+      }
+    } else if (key === "fence") {
+      const y = -8.92;
+      // Red and white portable barrier, diagonal chevrons, warning discs and feet.
+      for (const sign of [-1, 1]) {
+        const u = x + 0.74 * sign;
+        box(u, y, 0.065, 0.31, 0.66, 0.17, "27384a");
+        box(u, y, 0.23, 0.14, 0.15, 1.04, "f1452b");
+        box(u, y, 1.26, 0.19, 0.18, 0.09, "303d51");
+        box(u, y, 1.35, 0.16, 0.15, 0.155, "ffb32d");
+        box(u, y - 0.081, 1.37, 0.077, 0.014, 0.09, "fff59a");
+        // A matching cone at each end of the work area.
+        const a = x + sign * 0.55, b = y + sign * 0.97;
+        box(a, b, 0.062, 0.53, 0.49, 0.088, "293c49");
+        for (let j = 0; j < 6; j++) {
+          const w = 0.37 - 0.051 * j;
+          box(a, b, 0.15 + 0.114 * j, w, w, 0.114, [1, 3].includes(j) ? "fff9db" : "ff5717");
+        }
+      }
+      for (const h of [0.43, 0.91]) {
+        box(x, y - 0.14, h, 1.93, 0.14, 0.26, "fffbdb");
+        for (let i = -2; i <= 2; i++)
+          for (let j = 0; j < 4; j++)
+            box(x + i * 0.393 + j * 0.044 - 0.066, y - 0.219, h + j * 0.065, 0.18, 0.02, 0.065, "ef3026");
+      }
+      for (let j = -5; j <= 5; j++) {
+        const w = [0.86, 0.86, 0.82, 0.7, 0.52, 0.32][Math.abs(j)];
+        box(x, y - 0.27, 1.33 + j * 0.077, w, 0.083, 0.077, "e82228");
+      }
+      box(x, y - 0.322, 1.37, 0.61, 0.033, 0.166, "ffffff");
+    } else if (key === "water") {
+      for (let j = 0; j < 3; j++) {
+        const dx = j === 1 ? -0.11 : j === 0 ? -0.62 : 0.59;
+        piece(
+          [
+            [0, 0, 0, 0.29, 0.072, 0.036, "fff4c4"],
+            [0.16, -0.07, 0, 0.1, 0.067, 0.038, "ffe2a4"],
+            [-0.18, 0.06, 0, 0.12, 0.058, 0.028, "f8cc83"],
+          ],
+          (o, t) => {
+            const u = (t / 3.1 + j * 0.37) % 1;
+            o.position.set(x + dx + Math.sin(j * 2 + t * 3) * 0.085, 0.34, 6.92 + 3.23 * u);
+            o.scale.setScalar(Math.min(1, 8 * u, 8 * (1 - u)));
+          },
+        );
+      }
+    }
+    if (key === "fence" || key === "tree") {
+      for (let i = 0; i < 5; i++) {
+        piece(
+          [[0, 0, 0, 0.137, 0.09, 0.05, i % 2 ? "bbd73f" : "f5b830"]],
+          (o, t) => {
+            const u = (t * 0.42 + i * 0.21) % 1;
+            o.position.set(x - 1 + 2 * u, 0.28 + 0.25 * Math.sin(u * Math.PI), 10 + 0.34 * Math.cos(i + 7 * u));
+            o.rotation.set(6 * u, 11 * u + i, 4 * u);
+            o.scale.setScalar(Math.min(1, 6 * u, 6 * (1 - u)));
+          },
+        );
+      }
+    }
+    if (shared.length) site.batch(shared, parent);
+    // The two cameras share vertex buffers and materials. Only matrices differ.
+    const indices = motions.map(([mesh]) => parent.children.indexOf(mesh));
+    return (model, t) => {
+      for (let i = 0; i < motions.length; i++) motions[i][1](model.children[indices[i]], t);
+    };
+  }
+  return { kind, roll, scenes, details };
+})();
+
+;
+"use strict";
+
+// A fixed view of the fork, rendered with the existing WebGL context while
+// walking is paused. The road, hazard and character models come from the walk.
+function makeForkView({ T, renderer, exterior, forkX, road, family, friends, second, move }) {
+  const scene = new T.Scene();
+  const cam = new T.PerspectiveCamera(43, 1.25, 0.2, 40);
+  const x = forkX * exterior.mirror;
+  cam.position.set(x, 5.12, 16.47);
+  cam.lookAt(x, 0.17, 9.65);
+  scene.background = new T.Color(0x8dabbd);
+  scene.fog = new T.FogExp2(0x89b5d3, 0.026);
+  const sun = new T.DirectionalLight(0xfff4d7, 1.92);
+  sun.position.set(-3, 7, 3);
+  scene.add(sun, new T.HemisphereLight(0xdeefff, 0xccddff, 1.87));
+  const model = road.clone();
+  model.scale.x = exterior.mirror;
+  scene.add(model);
+  const props = [];
+  const box = (u, y, ...row) => props.push([x + u, y, ...row]);
+  // Extend the street up to the edges of the frame. Keep markings off the
+  // crossing itself: the shape of the obstruction must read without a cue.
+  box(0, -4, -0.19, 17, 26, 0.211, "53677e");
+  for (const dir of [-1, 1]) {
+    box(dir * 2.34, -4, 0.024, 0.083, 26, 0.008, "ffefb8");
+    box(dir * 4.6, -4, -0.01, 4.16, 26, 0.17, "84969f");
+    box(dir * 3.28, -8, 0.156, 1.22, 18, 0.023, "b9c4c1");
+    for (let j = 0; j < 16; j++) {
+      const y = -15.5 + j;
+      box(dir * 2.58, y, 0.16, 0.18, 0.962, 0.065, j % 3 ? "eff0df" : "c7d4d3");
+      box(dir * 3.28, y, 0.181, 1.2, 0.98, 0.02, j % 2 ? "acb9bb" : "a1b1b8");
+      if (j % 3 === 1)
+        for (let a = 0; a < 5; a++)
+          box(dir * 2.44, y + a * 0.083, 0.026, 0.09, 0.045, 0.009, "1d3951");
+    }
+    for (let j = 0; j < 7; j++) {
+      const y = -14.1 + j * 2.2;
+      box(dir * 4.5, y, 0.18, 1.39, 2.18, 0.44, "375468");
+      box(dir * 4.5, y, 0.62, 1.44, 2.18, 0.11, "bbd2d9");
+      for (let k = 0; k < 4; k++) {
+        const u = dir * (4.22 + (k % 2) * 0.52);
+        const v = y + (k < 2 ? -0.47 : 0.5);
+        box(u, v, 0.73, 0.53, 1, 0.49 + k * 0.068, ["208571","45904c","2a634c","4c9c56"][k]);
+        box(u, v, 1.22 + k * 0.068, 0.43, 0.85, 0.14, k % 2 ? "89c349" : "6fb347");
+        if (k % 2 === 0) {
+          const z = 1.36 + k * 0.068;
+          box(u, v, z, 0.19, 0.31, 0.094, j % 2 ? "ffe574" : "ff8375");
+          box(u, v, z, 0.29, 0.15, 0.104, j % 2 ? "ffe574" : "ff8375");
+          box(u, v, z + 0.104, 0.114, 0.091, 0.055, "fffac8");
+        }
+      }
+    }
+    // Trees and low facades beyond the crossing.
+    for (let j = 0; j < 3; j++) {
+      const u = dir * (3.4 + j * 1.61), y = -3.2 + j * 0.47;
+      box(u, y, 0.18, 0.35, 0.35, 2.13, "714631");
+      box(u, y, 1.34, 1.63, 1.51, 0.89, "196345");
+      box(u, y, 2.23, 1.37, 1.37, 0.57, "4a9442");
+      box(u, y, 2.8, 0.88, 0.94, 0.39, "7abf4b");
+    }
+    box(dir * 5, -9, 0.19, 0.12, 17, 1.7, "45849b");
+    for (let j = 0; j < 12; j++)
+      box(dir * 5, -15 + j, 1.8, 0.22, 0.21, 1.1, "30537a");
+    for (const h of [2.12,2.83]) box(dir * 5, -9, h, 0.15, 17, 0.11, "38678b");
+  }
+  for (let i = 0; i < 5; i++) {
+    box(0, -5.1 + i * 1.15, 0.024, 0.09, 0.69, 0.008, "e3e9da");
+  }
+  const background = exterior.batch(props, scene, false);
+  const shadowInk = friends.shade.material.clone();
+  shadowInk.opacity = 0.92;
+  function place(source, u, y, rot, shadow) {
+    const clone = source.clone(), patch = shadow.clone();
+    clone.visible = patch.visible = true;
+    clone.position.set(x + u, 0.026, -y);
+    clone.rotation.set(0, Math.PI + rot, 0);
+    patch.position.set(x + u + 0.12, 0.042, -y + 0.018);
+    patch.material = shadowInk;
+    patch.scale.multiplyScalar(1.63);
+    patch.rotation.set(-Math.PI / 2, 0, 0);
+    scene.add(clone, patch);
+    return clone;
+  }
+  const hero = place(friends.avatar, 0, -12.68, 0, friends.shade);
+  const dog = place(friends.pup, 1.05, -12.37, 0.22, friends.paw);
+  const adult = place(family, -1.17, -12.77, -0.21, friends.shade);
+  hero.scale.multiplyScalar(0.90);
+  adult.scale.multiplyScalar(0.89);
+  dog.scale.multiplyScalar(1.09);
+  // Pause between steps. Do not copy the running pose into the lookout.
+  hero.children[0].position.y = 0;
+  for (const part of hero.children[0].children) part.rotation.x = 0;
+  const drops = new Float32Array(6 * 80);
+  const geometry = new T.BufferGeometry();
+  const attr = new T.BufferAttribute(drops, 3);
+  geometry.setAttribute("position", attr);
+  const rain = new T.LineSegments(geometry, new T.LineBasicMaterial({
+    color: 0xf1fbff, depthWrite: false, transparent: true, opacity: second ? 0.41 : 0.34,
+  }));
+  rain.frustumCulled = false;
+  scene.add(rain);
+  const rect = () => ({ copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; this.w = v.w; return this; } });
+  const previous = rect(), scissor = rect();
+  function draw(target, t) {
+    move(model, t);
+    const ctx = target.getContext("2d");
+    hero.children[0].rotation.y = Math.sin(t * 1.69) * 0.077;
+    dog.rotation.y = Math.PI + 0.22 + Math.sin(t * 1.83) * 0.16;
+    adult.rotation.y = Math.PI - 0.21 + Math.sin(t * 1.56) * 0.058;
+    for (let i = 0; i < drops.length / 6; i++) {
+      const k = 6 * i;
+      const y = 5.5 * (1 - ((i * 0.7261 + t * 1.34) % 1));
+      const u = x + ((i * 3.1416) % 10) - 5 + (4 - y) * (second ? 0.43 : 0.12);
+      const v = 4 + (i * 1.7983) % 9.6;
+      drops[k] = u; drops[k + 1] = y; drops[k + 2] = v;
+      drops[k + 3] = u + (second ? 0.12 : 0.033);
+      drops[k + 4] = y - 0.28; drops[k + 5] = v;
+    }
+    attr.needsUpdate = true;
+    const buffer = renderer.domElement, ratio = renderer.getPixelRatio();
+    const w = Math.min(target.width, buffer.width), h = Math.min(target.height, buffer.height);
+    if (!w || !h) return;
+    renderer.getViewport(previous);
+    renderer.getScissor(scissor);
+    const clip = renderer.getScissorTest();
+    try {
+      renderer.setScissorTest(true);
+      renderer.setScissor(0, 0, w / ratio, h / ratio);
+      renderer.setViewport(0, 0, w / ratio, h / ratio);
+      renderer.render(scene, cam);
+      ctx.drawImage(buffer, 0, buffer.height - h, w, h, 0, 0, target.width, target.height);
+    } finally {
+      renderer.setViewport(previous.x, previous.y, previous.z, previous.w);
+      renderer.setScissor(scissor.x, scissor.y, scissor.z, scissor.w);
+      renderer.setScissorTest(clip);
+    }
+  }
+  function dispose() {
+    // Only the ink is owned here. The shadow texture and player meshes are shared.
+    background.geometry.dispose();
+    geometry.dispose();
+    rain.material.dispose();
+    shadowInk.dispose();
+    scene.clear();
+  }
+  return { draw, dispose };
+}
+
+// A tap chooses a lane immediately. Starting at the family and tracing up
+// also works. Preview only where the finger points, never the correct lane.
+function traceFork(box, choose) {
+  const road = box.querySelector(".crossImage");
+  const canvas = road.querySelector("canvas");
+  let pointer = null;
+  function preview(side) {
+    if (side == null) delete box.dataset.preview;
+    else box.dataset.preview = side;
+  }
+  function at(e) {
+    const r = canvas.getBoundingClientRect();
+    const u = (e.clientX - r.left) / r.width;
+    const v = (e.clientY - r.top) / r.height;
+    if (u < 0 || u > 1 || v < 0 || v > 0.82 || Math.abs(u - 0.5) < 0.032) return null;
+    return u > 0.5 ? 1 : 0;
+  }
+  canvas.addEventListener("pointerdown", (e) => {
+    if (pointer != null || !e.isPrimary || e.button !== 0) return;
+    pointer = e.pointerId;
+    canvas.setPointerCapture(pointer);
+    preview(at(e));
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (pointer === e.pointerId || (pointer == null && e.pointerType === "mouse")) preview(at(e));
+  });
+  function cancel() {
+    pointer = null;
+    preview(null);
+  }
+  canvas.addEventListener("pointerup", (e) => {
+    if (pointer !== e.pointerId) return;
+    const side = at(e);
+    cancel();
+    if (side != null) choose(side);
+  });
+  for (const event of ["pointercancel", "lostpointercapture"]) {
+    canvas.addEventListener(event, (e) => { if (e.pointerId === pointer) cancel(); });
+  }
+  canvas.addEventListener("pointerleave", () => { if (pointer == null) preview(null); });
+  for (const button of box.querySelectorAll("[data-cross]")) {
+    for (const event of ["pointerenter", "focus"]) button.addEventListener(event, () => preview(button.dataset.cross));
+    for (const event of ["pointerleave", "blur"]) button.addEventListener(event, () => preview(null));
+  }
+}
+
+;
+"use strict";
+
 // Both chapters share the fork. Only the family chapter stops again.
 // Keep the previous layout bits for the lane, ramp, pace choices and flower gate.
 const streetChoices = (() => {
@@ -5568,7 +5928,7 @@ const streetChoices = (() => {
     return v &&
       Number.isInteger(v.layout) &&
       v.layout >= 0 &&
-      v.layout < 16 &&
+      v.layout < 32 &&
       Number.isInteger(v.done) &&
       v.done >= 0 &&
       v.done <= 3
@@ -5589,7 +5949,7 @@ const streetChoices = (() => {
         "<div><b>分かれ道で選んだ道　" +
         lanes[s.layout & 1] +
         "</b><small>" +
-        (s.retry ? "考え直して、水のない道を選べたよ。" : "白い線を見て、水のたまった道をよけたよ。") +
+        (s.retry ? "考え直して、通れる道を選べたよ。" : roadFork.scenes[roadFork.kind(false, s.layout)].review) +
         "</small></div></div>"
       );
     if (s.done !== 3) return "";
@@ -5607,6 +5967,7 @@ const streetChoices = (() => {
     scene,
     renderer,
     family,
+    friends,
     streets,
     exterior,
     p,
@@ -5619,14 +5980,15 @@ const streetChoices = (() => {
     point,
   }) {
     const state = (g.crossing = clean(g.crossing, g.id) || {
-      layout: Math.floor(Math.random() * 16),
+      layout: roadFork.roll(second),
       done: 0,
       retry: 0,
     });
     const lane = state.layout & 1,
       gateSide = (state.layout >> 1) & 1,
       paceSide = (state.layout >> 2) & 1,
-      flip = state.layout >> 3;
+      flip = (state.layout >> 3) & 1;
+    const kind = roadFork.kind(second, state.layout), situation = roadFork.scenes[kind];
     const { mirror, batch } = exterior;
     const group = new T.Group();
     streets.add(group);
@@ -5648,7 +6010,7 @@ const streetChoices = (() => {
       badX = laneX(1 - lane);
     const blocks = [];
     const box = (...row) => blocks.push(row);
-    // A split in the pavement. The same five stripes run under the obstruction.
+    // The same six stripes run under both sides of the crossing.
     for (const dir of [-1, 0, 1]) {
       const x = forkX + dir * 2.15;
       for (let j = 0; j < 10; j++)
@@ -5663,7 +6025,7 @@ const streetChoices = (() => {
     for (const x of [laneX(0), laneX(1)]) {
       for (let j = 0; j < 6; j++) box(x, -9.94 + j * 0.54, 0.032, 1.57, 0.26, 0.019, "fff6d5");
     }
-    if (!second) {
+    if (kind === "water") {
       for (let j = 0; j < 12; j++) {
         const y = -10.13 + j * 0.316;
         box(badX, y, 0.162, 2.0, 0.32, 0.105 + (j % 3) * 0.007, ["a67146", "b77d53", "b57742"][j % 3]);
@@ -5697,7 +6059,7 @@ const streetChoices = (() => {
         box(badX + j * 0.41, -8.8 + j * 0.76, 0.29, 0.53, 0.15, 0.101, "70422c");
         box(badX + j * 0.55, -8.75 + j * 0.76, 0.364, 0.15, 0.104, 0.069, "dbb276");
       }
-    } else {
+    } else if (kind === "tree") {
       // Fallen tree with a split trunk, branch stubs and a leafy crown.
       for (let i = 0; i < 9; i++) {
         const x = badX + mirror * (-0.76 + i * 0.18),
@@ -5717,6 +6079,29 @@ const streetChoices = (() => {
         box(badX + x + 0.06, y + 0.1, 1.06, 0.29, 0.28, 0.13, "98be46");
       }
       for (const d of [-1, 1]) box(badX + d * 0.45, -9.13 - d * 0.94, 0.188, 0.71, 0.155, 0.145, "935637");
+    }
+    const road = new T.Group();
+    group.add(road);
+    batch(blocks.splice(0), road);
+    const move = roadFork.details(T, exterior, road, kind, badX);
+    let forkView = null, screen = null, previous = -Infinity;
+    function weather(clock) {
+      if (group.visible && p.y < -1) move(road, reduced.matches ? 0.4 : clock);
+    }
+    function draw(t) {
+      if (!screen?.isConnected) {
+        screen = null;
+        return false;
+      }
+      if (previous === -Infinity || (!reduced.matches && t - previous >= 60)) {
+        forkView.draw(screen, reduced.matches ? 0.4 : t / 1000);
+        previous = t;
+      }
+      return true;
+    }
+    function dispose() {
+      forkView?.dispose();
+      forkView = screen = null;
     }
     // Both archways lead into the school. The high landing has a ramp on
     // one side in the family episode. Stop just before the sill to go inside.
@@ -5780,7 +6165,7 @@ const streetChoices = (() => {
           for (const d of [-1, 1]) box(x + 0.84 * d, 21.56, z + 0.1, 0.115, 1.61, 0.293, "fbf7d9", 0.61);
         }
       }
-    batch(blocks, group);
+    if (blocks.length) batch(blocks, group);
     const stand = exterior.canStand;
     exterior.canStand = (x, y, r = 0.36) => {
       if (!stand(x, y, r)) return false;
@@ -5887,12 +6272,11 @@ const streetChoices = (() => {
       ];
     }
 
-    // Photograph the live meshes from a fixed point without moving the player's camera.
-    function view(target, i) {
-      const [x, y, z, width, alt, back] =
-        i === 0 ? [forkX, -8.47, 0.25, 7.38, 12, 7] : [12, 21.48, 6.55, 10.03, 7, 10];
+    // The level entrance uses a still view from the same street.
+    function view(target) {
+      const [x, y, z, width, alt, back] = [12, 21.48, 6.55, 10.03, 7, 10];
       const h = (width * target.height) / target.width;
-      const cam = new T.OrthographicCamera(-width / 2, width / 2, h / 2, -h / 2, i === 0 ? 11.86 : 10.45, 70);
+      const cam = new T.OrthographicCamera(-width / 2, width / 2, h / 2, -h / 2, 10.45, 70);
       cam.position.set(x * mirror, z + alt, -y + back);
       cam.lookAt(x * mirror, z, -y);
       const fog = scene.fog;
@@ -5923,24 +6307,18 @@ const streetChoices = (() => {
       target.getContext("2d").drawImage(renderer.domElement, 0, 0, target.width, target.height);
     }
     function brief(i) {
-      if (i === 0)
-        return second
-          ? "どっちの道なら、家族で通れそう？　道をふさぐものがないか見よう。"
-          : "どっちの道なら、家族で通れそう？　道路の白い線に注目しよう。";
+      if (i === 0) return "家族で通れるのはどっち？";
       if (i === 1) return "おばあちゃんと、どんなふうに坂を上る？";
       return "おばあちゃんと一緒に入れる、段差のない門はどっち？";
     }
     function clue(i) {
-      if (i === 0)
-        return second
-          ? "倒れた木で道がふさがっているよ。木を乗りこえず、もう一方の道を見てみよう。"
-          : "茶色い水で白い線が見えないよ。水の下に穴があっても気づけないから、ここは通らないでおこう。";
+      if (i === 0) return situation.hint;
       if (i === 1) return "おばあちゃんと離れてしまうよ。一緒に歩ける速さを考えよう。";
       return "ここは階段だよ。横に線が何本も並ぶ段と、なめらかな坂を見比べてみよう。";
     }
     function reward(i) {
       if (i === 0)
-        return lanes[lane] + "から行こう！　" + (second ? "倒れた木" : "水がたまった道") + "をよけて進むよ。";
+        return lanes[lane] + "から行こう！　" + situation.risk + "をよけて進むよ。";
       if (i === 1) return "歩く速さを合わせたよ。門でも段差に気をつけよう。";
       return gateName(gateSide) + "へ！　スロープを見つけたよ。";
     }
@@ -5958,7 +6336,7 @@ const streetChoices = (() => {
         .join("");
       const alt =
         i === 0
-          ? lanes[1 - lane] + (second ? "には倒れた木がある。" : "では茶色の水が横断歩道をおおっている。")
+          ? lanes[1 - lane] + situation.alt
           : [0, 1]
               .map(
                 (side) =>
@@ -5972,44 +6350,65 @@ const streetChoices = (() => {
         '<div class="crossImage"><canvas role="img" aria-label="' +
         alt +
         '" width="880" height="' +
-        (i === 0 ? 576 : 454) +
+        (i === 0 ? 704 : 454) +
         '"></canvas>' +
-        (i === 0 ? '<span aria-hidden="true">A</span><span aria-hidden="true">B</span>' : "") +
+        (i === 0 ? `<div class="laneMarkers" aria-hidden="true">
+          <b>A</b><b>B</b><i>!</i>
+          <svg viewBox="0 0 100 80" fill="none">
+            <path d="M50 47 Q35 45 35 40 V34" stroke="#ffda32" stroke-width="2.15" stroke-linecap="round" stroke-dasharray="1 4"/>
+            <path d="M30.5 36 L35 30 L39.5 36" stroke="#ffda32" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg></div>` : "") +
         "</div>";
       const talk =
         '<div class="crossTalk">' +
         '<canvas class="crossFace" width="188" height="188" aria-hidden="true"></canvas>' +
         "<span><strong>おばあちゃん</strong>「足が痛くて階段はむずかしいね。ゆっくりなら歩けるよ」</span></div>";
       const help = state.retry & (1 << i) ? clue(i) : "";
+      const hint = '<div role="status" class="crossHint">' + help + '</div>';
       openSheet(
         ["分かれ道", "坂の手前", "学校の入口"][i],
         '<section class="crossView" data-stop="' +
           i +
-          '"><div class="crossLead"><small>家族で避難　' +
-          (second ? i + 1 + " / 3" : "道を選ぼう") +
-          (guided ? "　選ぶと歩き出すよ" : "") +
-          "</small><p>" +
-          brief(i) +
-          "</p></div>" +
+          '"><div class="crossLead">' +
+          (i === 0
+            ? '<p>' + brief(i) + '</p><small>道を押すか、なぞって選ぼう</small>' + hint
+            : '<small>家族で避難　' + (i + 1) + " / 3" + (guided ? "　選ぶと歩き出すよ" : "") +
+              "</small><p>" + brief(i) + "</p>") +
+          "</div>" +
           (i === 1 ? talk : sceneView) +
           '<div class="crossActions"><div class="crossOptions">' +
           labels +
-          '</div><div role="status" class="crossHint">' +
-          help +
-          "</div>" +
+          "</div>" + (i === 0 ? "" : hint) +
           '<button type="button" class="crossSave" data-act="pauseWalk">記録して中断</button></div></section>',
         false,
       );
       const box = layer.querySelector(".crossView");
       if (i === 1) portrait(box.querySelector(".crossFace"));
-      if (i !== 1) {
+      if (i === 0) {
+        previous = -Infinity;
+        forkView ??= makeForkView({ T, renderer, exterior, forkX, road, family, friends, second, move });
+        screen = box.querySelector("canvas");
+        draw(performance.now());
+        traceFork(box, pick);
+        if (help) warn(1 - lane);
+        // Open on the scene, without giving either route keyboard focus.
+        box.tabIndex = -1;
+        box.setAttribute("aria-label", brief(0));
+        box.focus({ preventScroll: true });
+      }
+      if (i === 2) {
         const photo = box.querySelector("canvas");
-        view(photo, i);
+        view(photo);
         photo.addEventListener("click", (e) => {
           const r = photo.getBoundingClientRect(),
             u = (e.clientX - r.left) / r.width;
           if (Math.abs(u - 0.5) > 0.033) pick(u > 0.5 ? 1 : 0);
         });
+      }
+      function warn(side) {
+        box.dataset.blocked = side;
+        box.querySelector(".crossHint").textContent = clue(i);
+        box.querySelector('[data-cross="' + side + '"]').classList.add("reconsider");
       }
       function pick(side) {
         if (!layer.open || i !== state.done || !box.isConnected) return;
@@ -6017,8 +6416,7 @@ const streetChoices = (() => {
         tripFeedback.choice(accepted);
         if (!accepted) {
           state.retry |= 1 << i;
-          box.querySelector(".crossHint").textContent = clue(i);
-          box.querySelector('[data-cross="' + side + '"]').classList.add("reconsider");
+          warn(side);
           notebook.save();
           return;
         }
@@ -6031,7 +6429,8 @@ const streetChoices = (() => {
         sync();
         dismiss();
         notebook.save();
-        message(text, 3000);
+        if (i === 0) message(lanes[lane] + "へ進もう！", 1400);
+        else message(text, 3000);
         if (guided) assist.set(true);
         canvas.focus({ preventScroll: true });
       }
@@ -6064,6 +6463,9 @@ const streetChoices = (() => {
       question(state.done, guided);
     }
     return {
+      draw,
+      weather,
+      dispose,
       sync,
       goal,
       stopName,
@@ -15427,7 +15829,7 @@ function explore(root, canvas, gl, wet, point = null) {
     canvas.focus({ preventScroll: true });
   }
   const decisions = wet && g.story && !excursion && !upstairs && !relay && !g.roadPractice
-    ? streetChoices.create({ T, scene, renderer, family: follow.actor, assist, streets, exterior, p, second, on, message, controlsOff, canvas, point })
+    ? streetChoices.create({ T, scene, renderer, family: follow.actor, friends, assist, streets, exterior, p, second, on, message, controlsOff, canvas, point })
     : null;
   function assistGoal() {
     if (upstairs && navigation) {
@@ -16065,7 +16467,10 @@ function explore(root, canvas, gl, wet, point = null) {
     frameId = requestAnimationFrame(loop);
     if (document.hidden) return;
     if (layer.open || mapLarge || celebrating || planner?.open) effects.tick(area, 0);
-    if (layer.open || mapLarge) return;
+    if (layer.open || mapLarge) {
+      if (layer.open) decisions?.draw(t);
+      return;
+    }
     clock += dt;
     if (planner?.open) {
       planner.draw(renderer);
@@ -16076,6 +16481,8 @@ function explore(root, canvas, gl, wet, point = null) {
       return;
     }
     advancePlayer(dt);
+    if (layer.open && decisions?.draw(t)) return;
+    if (area === "street") decisions?.weather(clock);
     camera(dt);
     if (area === "home" && television) television.refresh(clock);
     follow?.(area, town, p, bearing, mirror, dt, eye, fp);
@@ -16139,6 +16546,7 @@ function explore(root, canvas, gl, wet, point = null) {
   function dispose() {
     disposed = true;
     feedback?.reset();
+    decisions?.dispose();
     effects.release();
     television?.release();
     cancelAnimationFrame(frameId);
