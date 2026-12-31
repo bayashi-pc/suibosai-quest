@@ -5558,6 +5558,530 @@ function paintToy(canvas, rows, angle = 0.42, tilt = 0.32, palette = {}) {
 
 ;
 "use strict";
+
+// The three stops share their geometry with the walk, navigation and map.
+// Bits 0..3 are the open lane, the destination, the order of the messages,
+// and the location of the flower gate. Preserve them across interruptions.
+const streetChoices = (() => {
+  const gates = ["花の門", "星の門"],
+    lanes = ["Ａの道", "Ｂの道"];
+  function clean(v) {
+    return v &&
+      Number.isInteger(v.layout) &&
+      v.layout >= 0 &&
+      v.layout < 16 &&
+      Number.isInteger(v.done) &&
+      v.done >= 0 &&
+      v.done <= 3
+      ? { layout: v.layout, done: v.done, retry: (v.retry | 0) & 7 }
+      : null;
+  }
+  function summary() {
+    const s = g.crossing;
+    if (!s || s.done !== 3) return "";
+    const tried = ["分かれ道", g.id === 2 ? "家族の歩幅" : "連絡の時刻", "校門"].filter(
+      (_, i) => s.retry & (1 << i),
+    );
+    return (
+      '<div class="crossResult">' +
+      tile("map", 34) +
+      "<div><b>自分で決めた道　３か所</b><small>" +
+      (tried.length ? "考え直せた場所　" + tried.join("・") : "３か所とも一度で決めたよ！") +
+      "</small></div></div>"
+    );
+  }
+  function create({
+    T,
+    scene,
+    renderer,
+    family,
+    streets,
+    exterior,
+    p,
+    second,
+    on,
+    message,
+    controlsOff,
+    assist,
+    canvas,
+    point,
+  }) {
+    const state = (g.crossing = clean(g.crossing) || {
+      layout: Math.floor(Math.random() * 16),
+      done: 0,
+      retry: 0,
+    });
+    const lane = state.layout & 1,
+      destination = (state.layout >> 1) & 1,
+      newest = (state.layout >> 2) & 1,
+      flip = state.layout >> 3;
+    const { mirror, batch } = exterior;
+    const group = new T.Group();
+    streets.add(group);
+    group.scale.x = mirror;
+    group.visible = false;
+    const forkX = 20.84;
+    const laneX = (i) => forkX + mirror * (i ? 1.08 : -1.08);
+    const gateX = (i) => 12 + mirror * (i ? 2.87 : -2.87);
+    const gateName = (i) => gates[i ^ flip];
+    const school = exterior.targets.find((t) => t.icon === "flag");
+    const gateSide = second ? destination : destination ^ flip;
+    const walkX = laneX(lane),
+      badX = laneX(1 - lane);
+    const blocks = [];
+    const box = (...row) => blocks.push(row);
+    // A split in the pavement. The same five stripes run under the obstruction.
+    for (const dir of [-1, 0, 1]) {
+      const x = forkX + dir * 2.15;
+      for (let j = 0; j < 10; j++)
+        box(x, -10.68 + j * 0.485, 0.125, 0.15, 0.483, 0.12, j % 2 ? "ffe5a0" : "425775");
+      for (let j = 0; j < 5; j++) {
+        const y = -10.6 + j * 1.05;
+        box(x, y, 0.22, 0.106, 0.105, 0.52, "ebf2ee");
+        box(x, y, 0.51, 0.122, 0.12, 0.112, "f28533");
+      }
+      box(x, -8.5, 0.68, 0.1, 4.38, 0.095, "efad45");
+    }
+    for (const x of [laneX(0), laneX(1)]) {
+      for (let j = 0; j < 6; j++) box(x, -9.94 + j * 0.54, 0.032, 1.57, 0.26, 0.019, "fff6d5");
+    }
+    if (!second) {
+      for (let j = 0; j < 12; j++) {
+        const y = -10.13 + j * 0.316;
+        box(badX, y, 0.162, 2.0, 0.32, 0.105 + (j % 3) * 0.007, ["a67146", "b77d53", "b57742"][j % 3]);
+        box(
+          badX + (((j * 7) % 11) - 5) * 0.138,
+          y,
+          0.295,
+          0.27 + (j % 3) * 0.115,
+          0.06,
+          0.017,
+          j % 3 ? "ffd58c" : "fff6ce",
+        );
+      }
+      // White crests and concentric rain ripples break up the muddy surface.
+      for (const [dx, y] of [
+        [-0.38, -9.86],
+        [0.44, -8.95],
+        [-0.38, -7.54],
+        [0.27, -6.97],
+      ]) {
+        for (const dir of [-1, 1]) {
+          box(badX + dx, y + dir * 0.095, 0.301, 0.27, 0.05, 0.022, "ffe4ad");
+          box(badX + dx + dir * 0.191, y, 0.302, 0.082, 0.119, 0.023, "fff5d4");
+        }
+        box(badX + dx, y, 0.302, 0.064, 0.059, 0.101, "edf8ff");
+      }
+      for (let i = 0; i < 8; i++) {
+        box(badX + (i % 2 ? -0.56 : 0.46), -10.07 + i * 0.44, 0.299, 0.65, 0.043, 0.028, "f7ba70");
+      }
+      for (const j of [-1, 1]) {
+        box(badX + j * 0.41, -8.8 + j * 0.76, 0.29, 0.53, 0.15, 0.101, "70422c");
+        box(badX + j * 0.55, -8.75 + j * 0.76, 0.364, 0.15, 0.104, 0.069, "dbb276");
+      }
+    } else {
+      // Fallen tree with a split trunk, branch stubs and a leafy crown.
+      for (let i = 0; i < 9; i++) {
+        const x = badX + mirror * (-0.76 + i * 0.18),
+          y = -9.54 + i * 0.19;
+        box(x, y, 0.18, 0.39, 0.45, 0.4, i % 3 ? "83442b" : "673627");
+        if (i % 3 === 1) box(x, y, 0.56, 0.32, 0.085, 0.043, "c68547");
+      }
+      box(badX - 0.84 * mirror, -9.57, 0.239, 0.15, 0.368, 0.303, "ffd694");
+      for (const [x, y] of [
+        [0.26, -8.2],
+        [-0.53, -8.47],
+        [0.63, -7.51],
+        [-0.28, -7.73],
+      ]) {
+        box(badX + x, y, 0.33, 0.69, 0.78, 0.49, "286349");
+        box(badX + x - 0.05, y, 0.82, 0.56, 0.54, 0.24, "649942");
+        box(badX + x + 0.06, y + 0.1, 1.06, 0.29, 0.28, 0.13, "98be46");
+      }
+      for (const d of [-1, 1]) box(badX + d * 0.45, -9.13 - d * 0.94, 0.188, 0.71, 0.155, 0.145, "935637");
+    }
+    // Both archways lead into the school. The high landing has a ramp on
+    // one side in the family episode. Stop just before the sill to go inside.
+    for (const side of [0, 1]) {
+      const x = gateX(side),
+        z = 5.43,
+        star = side ^ flip,
+        tint = star ? "215697" : "ad395a";
+      for (const d of [-1, 1]) {
+        const u = x + 1.01 * d;
+        box(u, 21.76, z, 0.2, 0.27, 2.42, "fff6e1");
+        box(u, 21.76, z, 0.32, 0.34, 0.47, tint);
+        box(u, 21.76, z + 1.68, 0.24, 0.3, 0.39, tint);
+      }
+      box(x, 21.76, z + 2.23, 2.42, 0.44, 0.43, tint);
+      box(x, 21.76, z + 2.66, 2.54, 0.51, 0.09, "fff0be");
+      const art = star
+        ? [
+            "000010000",
+            "000111000",
+            "000111000",
+            "111111111",
+            "011111110",
+            "001111100",
+            "001101100",
+            "011000110",
+            "010000010",
+          ]
+        : [
+            "000111000",
+            "000111000",
+            "011111110",
+            "111222111",
+            "111222111",
+            "011222110",
+            "001111100",
+            "001101100",
+            "000000000",
+          ];
+      box(x, 21.49, z + 1.88, 1.14, 0.13, 1.14, tint);
+      for (let j = 0; j < art.length; j++)
+        for (let k = 0; k < art[j].length; k++)
+          if (art[j][k] !== "0")
+            box(
+              x + (k - 4) * 0.107,
+              21.4,
+              z + 1.96 + (8 - j) * 0.107,
+              0.107,
+              0.075,
+              0.107,
+              star || art[j][k] === "2" ? "ffe261" : "ffdedc",
+            );
+      if (second && side !== gateSide) {
+        for (let j = 0; j < 5; j++) {
+          box(x, 20.92 + j * 0.32, z, 1.78, 0.32, 0.13 * (j + 1), "76879e");
+          box(x, 20.92 + j * 0.32, z + 0.11 + 0.13 * j, 1.8, 0.33, 0.036, "fff8d9");
+        }
+      } else if (second) {
+        box(x, 21.56, z + 0.085, 1.8, 1.6, 0.245, "59bcb1", 0.61);
+        for (const d of [-1, 1]) box(x + 0.84 * d, 21.56, z + 0.1, 0.115, 1.61, 0.293, "fbf7d9", 0.61);
+      } else box(x, 21.56, z, 1.83, 1.42, 0.067, "ecd2a3");
+    }
+    batch(blocks, group);
+    const stand = exterior.canStand;
+    exterior.canStand = (x, y, r = 0.36) => {
+      if (!stand(x, y, r)) return false;
+      if (!group.visible) return true;
+      if (y > -10.88 - r && y < -6.08 + r && Math.abs(x - walkX) > 1 - r) return false;
+      // The player enters the school from the waiting line in front of the gates.
+      if (y > 20.76 - r && y < 22.72 + r && x > 7.94 - r && x < 16.06 + r) return false;
+      return true;
+    };
+    const lines = [
+      [
+        [14, -16.47],
+        [20.64, -16.47],
+        [20.64, -13],
+      ],
+      [
+        [walkX, -11.57],
+        [walkX, -5.48],
+        [20.64, 1],
+      ],
+      [[20.64, 18.85]],
+      [
+        [20.64, 20.04],
+        [gateX(gateSide), 20.04],
+      ],
+    ];
+    const segments = lines.map((line, index) => {
+      const marks = [];
+      let a = index ? lines[index - 1].at(-1) : null;
+      for (const [x, y] of line) {
+        if (a) {
+          const dx = x - a[0],
+            dy = y - a[1],
+            d = Math.hypot(dx, dy);
+          for (let step = 1.2; step < d - 0.35; step += 3.09)
+            for (let j = -3; j <= 3; j++) {
+              const l = step + 0.27 - Math.abs(j) * 0.127,
+                u = a[0] + (l * dx + j * 0.137 * dy) / d,
+                v = a[1] + (l * dy - j * 0.137 * dx) / d;
+              marks.push([u, v, exterior.height(u, v) + 0.176, 0.184, 0.184, 0.041, "ffeb4a"]);
+            }
+        }
+        a = [x, y];
+      }
+      return marks.length ? batch(marks, group, false) : null;
+    });
+    const currentPath = () => lines.slice(0, state.done + 1).flat();
+    exterior.streetPath = currentPath;
+    function sync() {
+      group.visible = !!g.departed;
+      if (!group.visible) return;
+      exterior.arrows.visible = false;
+      school.disabled = state.done < 3;
+      school.ring.visible = !school.disabled;
+      if (!school.disabled) {
+        school.x = gateX(gateSide);
+        school.y = 20.04;
+        school.ring.position.set(school.x * mirror, 5.59, -school.y);
+        school.name = "高台の学校・" + gateName(gateSide);
+        if (school.pin) {
+          school.pin.querySelector("b").textContent = gateName(gateSide);
+          school.pin.title = school.name + "まで歩く";
+          school.pin.setAttribute("aria-label", school.pin.title);
+        }
+      }
+      segments.forEach((m, i) => {
+        if (m) m.visible = i === state.done;
+      });
+    }
+    // Older saves may be inside the new fence. Return only to its approach.
+    if (point?.area === "street" && !state.done && point.y > -13) {
+      Object.assign(point, { x: 20.64, y: -13, yaw: 0 });
+    }
+    const corner = { x: 20.64, y: -16.47 },
+      fork = { x: 20.64, y: -12.62 },
+      entry = { x: walkX, y: -11.54 },
+      exit = { x: walkX, y: -5.41 },
+      foot = { x: 20.64, y: 1.41 },
+      crest = { x: 20.64, y: 19.39 };
+    function goal() {
+      if (state.done === 0) return p.y < -15.32 && p.x < 20.42 ? corner : fork;
+      if (state.done === 1) {
+        if (p.y < -11.74) return entry;
+        if (p.y < -5.6) return exit;
+        return foot;
+      }
+      if (state.done === 2) return crest;
+      return school;
+    }
+    const stopName = () => ["分岐", "坂道", "校門", gateName(gateSide)][state.done];
+    function direction() {
+      const t = goal();
+      return [t.x, t.y, t === corner ? "交差点" : t === entry || t === exit ? lanes[lane] : stopName()];
+    }
+
+    // Photograph the live meshes from a fixed point without moving the player's camera.
+    function view(target, i) {
+      const [x, y, z, width, alt, back] =
+        i === 0 ? [forkX, -8.47, 0.25, 7.38, 12, 7] : [12, 21.48, 6.55, 10.03, 7, 10];
+      const h = (width * target.height) / target.width;
+      const cam = new T.OrthographicCamera(-width / 2, width / 2, h / 2, -h / 2, i === 0 ? 11.86 : 10.45, 70);
+      cam.position.set(x * mirror, z + alt, -y + back);
+      cam.lookAt(x * mirror, z, -y);
+      const fog = scene.fog;
+      scene.fog = null;
+      try {
+        renderer.render(scene, cam);
+        target.getContext("2d").drawImage(renderer.domElement, 0, 0, target.width, target.height);
+      } finally {
+        scene.fog = fog;
+      }
+    }
+    // Portrait uses the same raincoat, glasses and face as the walking character.
+    function portrait(target) {
+      const studio = new T.Scene();
+      const person = family.clone();
+      person.position.set(0, 0, 0);
+      person.rotation.set(0, -0.24, 0);
+      person.visible = true;
+      person.scale.setScalar(1);
+      const key = new T.DirectionalLight(0xfff4df, 2.1);
+      key.position.set(2, 3, 5);
+      studio.add(person, key, new T.HemisphereLight(0xfffdf8, 0xd6d1ff, 1.9));
+      studio.background = new T.Color(0xe1f2fa);
+      const cam = new T.OrthographicCamera(-0.78, 0.78, 0.78, -0.78, 0.1, 12);
+      cam.position.set(0, 1.62, 4);
+      cam.lookAt(0, 1.51, 0);
+      renderer.render(studio, cam);
+      target.getContext("2d").drawImage(renderer.domElement, 0, 0, target.width, target.height);
+    }
+    const times = (i) => (i === newest ? now() : timeBefore(10));
+    const notice = (i) => gates[i === newest ? destination : 1 - destination];
+    function brief(i) {
+      if (i === 0)
+        return second
+          ? "どっちの道なら、家族で通れそう？　道をふさぐものがないか見よう。"
+          : "どっちの道なら、家族で通れそう？　道路の白い線に注目しよう。";
+      if (i === 1)
+        return second
+          ? "おばあちゃんと、どんなふうに坂を上る？"
+          : "学校から入口の連絡が２つ。どちらを家族に伝える？";
+      return second
+        ? "おばあちゃんと一緒に入れる、段差のない門はどっち？"
+        : "家族に伝えた入口はどっち？　門のマークを見て選ぼう。";
+    }
+    function clue(i) {
+      if (i === 0)
+        return second
+          ? "倒れた木で道がふさがっているよ。木を乗りこえず、もう一方の道を見てみよう。"
+          : "茶色い水で白い線が見えないよ。水の下に穴があっても気づけないから、ここは通らないでおこう。";
+      if (i === 1)
+        return second
+          ? "おばあちゃんと離れてしまうよ。一緒に歩ける速さを考えよう。"
+          : "その連絡のあとに入口が変わったよ。学校が送った時刻を比べてみよう。";
+      return second
+        ? "ここは階段だよ。横に線が何本も並ぶ段と、なめらかな坂を見比べてみよう。"
+        : "係の人「こちらは今、車の入口です」。連絡を読み返して、花と星のマークを見比べよう。";
+    }
+    function reward(i) {
+      if (i === 0)
+        return lanes[lane] + "から行こう！　" + (second ? "倒れた木" : "水がたまった道") + "をよけて進むよ。";
+      if (i === 1)
+        return second
+          ? "歩く速さを合わせたよ。門でも段差に気をつけよう。"
+          : now() + "の連絡を確認。「" + gates[destination] + "」を覚えておこう。";
+      return gateName(gateSide) + "へ！　" + (second ? "スロープを見つけたよ。" : "家族の入口を見つけたよ。");
+    }
+    function option(i, side) {
+      if (i === 0) return lanes[side];
+      if (i === 2) return side === 0 ? "左の門" : "右の門";
+      if (second) return side === newest ? "歩幅を合わせて一緒に上る" : "先に上って上で待つ";
+      return "<time>" + times(side) + "</time><b>" + notice(side) + "</b>からお入りください";
+    }
+    function question(i, guided) {
+      const labels = [0, 1]
+        .map(
+          (side) =>
+            '<button type="button" data-cross="' + side + '"><span>' + option(i, side) + "</span></button>",
+        )
+        .join("");
+      const alt =
+        i === 0
+          ? lanes[1 - lane] + (second ? "には倒れた木がある。" : "では茶色の水が横断歩道をおおっている。")
+          : [0, 1]
+              .map(
+                (side) =>
+                  (side ? "右" : "左") +
+                  "が" +
+                  gateName(side) +
+                  (second ? (side === gateSide ? "、スロープあり" : "、階段あり") : ""),
+              )
+              .join("。");
+      const sceneView =
+        '<div class="crossImage"><canvas role="img" aria-label="' +
+        alt +
+        '" width="880" height="' +
+        (i === 0 ? 576 : 454) +
+        '"></canvas>' +
+        (i === 0 ? '<span aria-hidden="true">A</span><span aria-hidden="true">B</span>' : "") +
+        "</div>";
+      const talk = second
+        ? '<div class="crossTalk">' +
+          '<canvas class="crossFace" width="188" height="188" aria-hidden="true"></canvas>' +
+          "<span><strong>おばあちゃん</strong>「足が痛くて階段はむずかしいね。ゆっくりなら歩けるよ」</span></div>"
+        : '<div class="crossTalk">' +
+          tile("call", 44) +
+          "<span><strong>高台小学校からの連絡</strong>訓練の時刻　" +
+          now() +
+          "</span></div>";
+      const recall =
+        i === 2 && !second
+          ? "<details><summary>学校の連絡を読み返す</summary>" +
+            [0, 1]
+              .map((side) => "<div>" + times(side) + "　" + notice(side) + "からお入りください</div>")
+              .join("") +
+            "</details>"
+          : "";
+      const help = state.retry & (1 << i) ? clue(i) : "";
+      openSheet(
+        ["分かれ道", "坂の手前", "学校の入口"][i],
+        '<section class="crossView" data-stop="' +
+          i +
+          '"><div class="crossLead"><small>家族で避難　' +
+          (i + 1) +
+          " / 3" +
+          (guided ? "　選ぶと歩き出すよ" : "") +
+          "</small><p>" +
+          brief(i) +
+          "</p></div>" +
+          (i === 1 ? talk : sceneView) +
+          '<div class="crossActions"><div class="crossOptions">' +
+          labels +
+          '</div><div role="status" class="crossHint">' +
+          help +
+          "</div>" +
+          recall +
+          '<button type="button" class="crossSave" data-act="pauseWalk">記録して中断</button></div></section>',
+        false,
+      );
+      const box = layer.querySelector(".crossView");
+      if (i === 1 && second) portrait(box.querySelector(".crossFace"));
+      if (i !== 1) {
+        const photo = box.querySelector("canvas");
+        view(photo, i);
+        photo.addEventListener("click", (e) => {
+          const r = photo.getBoundingClientRect(),
+            u = (e.clientX - r.left) / r.width;
+          if (Math.abs(u - 0.5) > 0.033) pick(u > 0.5 ? 1 : 0);
+        });
+      }
+      function pick(side) {
+        if (!layer.open || i !== state.done || !box.isConnected) return;
+        if (side !== [lane, newest, gateSide][i]) {
+          state.retry |= 1 << i;
+          box.querySelector(".crossHint").textContent = clue(i);
+          box.querySelector('[data-cross="' + side + '"]').classList.add("reconsider");
+          notebook.save();
+          return;
+        }
+        const text = reward(i);
+        log(
+          ["分かれ道", second ? "家族の歩幅" : "学校からの連絡", "学校の入口"][i],
+          (state.retry & (1 << i) ? "考え直して、" : "") + text,
+        );
+        state.done++;
+        sync();
+        dismiss();
+        notebook.save();
+        message(text, 3000);
+        if (guided) assist.set(true);
+        canvas.focus({ preventScroll: true });
+      }
+      for (const btn of box.querySelectorAll("[data-cross]"))
+        btn.addEventListener("click", () => pick(+btn.dataset.cross));
+    }
+    on(window, "keydown", (e) => {
+      if (!layer.open || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !["1", "2"].includes(e.key))
+        return;
+      const button = layer.querySelector('.crossView [data-cross="' + (+e.key - 1) + '"]');
+      if (button) {
+        e.preventDefault();
+        button.click();
+      }
+    });
+    const stops = [-13, 1, 18.85];
+    let armed = true;
+    function check(moving) {
+      if (!g.departed || state.done === 3) return;
+      const at = stops[state.done];
+      if (p.y < at) {
+        armed = true;
+        return;
+      }
+      p.y = at;
+      if (!armed && !moving) return;
+      const guided = assist.running;
+      controlsOff();
+      armed = false;
+      notebook.save();
+      question(state.done, guided);
+    }
+    return {
+      sync,
+      goal,
+      stopName,
+      direction,
+      check,
+      get pending() {
+        return state.done < 3;
+      },
+      get together() {
+        return second && state.done >= 2;
+      },
+    };
+  }
+  return { create, clean, summary };
+})();
+
+;
+"use strict";
 // Each bit is an exit on the north, east, south or west side. Flooded tiles
 // deliberately have no exits, even if a submerged road is visible.
 const pawPaths = (() => {
@@ -7115,7 +7639,8 @@ function buildTown(T, scene, wet, second, indoorsOnly = false) {
   for (const x of [4.7, 16.45, 23.46, -25.7])
     for (const y of [-21.86, -11, -5.6, 4.52]) {
       if (x === 16.45 && y === -11) continue;
-      planter(x, y, pick(["ff415a", "fff6d6", "ffa622", "ff7c3e"]));
+      const besideFork = wet && x === 23.46 && (y === -11 || y === -5.6);
+      planter(besideFork ? 24.04 : x, y, pick(["ff415a", "fff6d6", "ffa622", "ff7c3e"]));
     }
   for (const y of [-24, -19, -11, -7, 6, 15, 19, 26]) {
     if (Math.abs(y) < 5) continue;
@@ -7140,7 +7665,7 @@ function buildTown(T, scene, wet, second, indoorsOnly = false) {
     [-23.9, 10],
     [4.8, -13],
     [17, 1.4],
-    [23.3, -5.25],
+    [wet ? 24.22 : 23.3, -5.25],
     [21.8, 24.1],
   ]) {
     const z = height(x, y) + 0.12;
@@ -8691,7 +9216,7 @@ function makeAtlas(root, exterior, wet) {
           ? "黄色の道をたどって上の階へ"
           : city
             ? "青い矢印が今いる建物だよ"
-            : "黄色の道をたどって高台へ";
+            : exterior.streetPath ? "黄色の線は次の目印まで。道は自分で選ぼう" : "黄色の道をたどって高台へ";
       choices.innerHTML = detail ? buttons.join("") + "<span>" + info + "</span>" : "";
       svg.innerHTML = parts.join("");
       cursor = svg.querySelector("#atlasCursor");
@@ -8712,7 +9237,7 @@ function makeAtlas(root, exterior, wet) {
     caption.style.display = detail ? "" : "none";
     let points = city ? [] : route.map((pt) => [pt.x, pt.y]);
     if (street && wet && area === "street")
-      points = [
+      points = exterior.streetPath?.() ?? [
         [12.45, -16.5],
         [20, -16.5],
         [20, 20],
@@ -10412,7 +10937,7 @@ function makeFamily(T, scene, exterior, grandma, separate = false) {
     angle = 0,
     phase = 0,
     lastArea = "";
-  return function follow(area, town, player, bearing, mirror, dt, eye, fp = false) {
+  function follow(area, town, player, bearing, mirror, dt, eye, fp = false) {
     if (area === "home") {
       actor.visible = false;
       lastArea = area;
@@ -10468,7 +10993,9 @@ function makeFamily(T, scene, exterior, grandma, separate = false) {
     actor.visible =
       Math.hypot(x - player.x, y - player.y) > 0.68 &&
       Math.hypot(x * mirror - eye.position.x, -y - eye.position.z) > 0.87;
-  };
+  }
+  follow.actor = actor;
+  return follow;
 }
 
 ;
@@ -14435,7 +14962,7 @@ function walkHelp() {
     ${secondary("tokyoExplore", "東京の観測所を調べる")}
     ${secondary("takePhoto", "今の景色を撮影　P")}
     <h3>${tile("walk", 28)}ワンタッチで歩く</h3>
-    <p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。</p>
+    <p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。${walking?.area === "street" && g?.crossing ? "分かれ道や校門は、景色の左右を直接押して選べるよ。１・２キーでも選べるよ。" : ""}</p>
     <details class="helpFold"><summary>キーボード・スマホ・地図の操作</summary>
     <h3>${tile("walk", 28)}パソコン</h3>
     <p>自宅で「ハルにお願い」を押すか、H キーでハルにお手伝いを頼めるよ。WASD または矢印キーで移動。ドラッグや Q・E で見回せるよ。Shift を押しながら移動すると早歩き。V で視点、M で地図、スペースで調べるよ。</p>
@@ -14787,6 +15314,8 @@ function explore(root, canvas, gl, wet, point = null) {
       .map(({ m, index }) => {
         if (wet && outdoors && m !== recommended) return "";
         if (wet && area === "school" && (m.key === "exit" || (m.key === "mat" && m.disabled))) return "";
+        if (outdoors && decisions?.pending)
+          return `<button class="visitTarget priorityTarget" data-act="target${index}">${tile("map",32)}<b>${decisions.stopName()}まで歩く</b>${icon("next",16)}</button>`;
         const checked = m.disabled || m.found;
         const desc =
           wet && m.key === "phone" && second
@@ -14807,7 +15336,7 @@ function explore(root, canvas, gl, wet, point = null) {
       : "調べたいものを選ぶと、そこまでの方向を案内するよ。";
     if (wet)
       note = outdoors
-        ? "高台の学校を押すと、交差点を曲がり、坂道を上って学校へ歩くよ。"
+        ? decisions ? "道を見て、自分で行き先を決めよう。黄色いボタンは次の場所まで歩くお手伝いをするよ。" : "高台の学校を押すと、交差点を曲がり、坂道を上って学校へ歩くよ。"
         : area === "school"
           ? g.registered
             ? "受付は完了！　緑のマットまで歩こう。"
@@ -14847,7 +15376,7 @@ function explore(root, canvas, gl, wet, point = null) {
     if (mapLarge) enlarge();
     dismiss();
     controlsOff();
-    if (wet && area === "street" && targets[index]?.icon === "flag") return walkToMark(targets[index]);
+    if (wet && area === "street" && targets[index]?.icon === "flag") return decisions?.pending ? toggleAssistance() : walkToMark(targets[index]);
     picked = targets[index] ?? null;
     if (picked?.disabled) picked = null;
     if (picked) {
@@ -14888,6 +15417,9 @@ function explore(root, canvas, gl, wet, point = null) {
     scout.call(town, walkGoal);
     canvas.focus({ preventScroll: true });
   }
+  const decisions = wet && g.story && !excursion && !upstairs && !relay && !g.roadPractice
+    ? streetChoices.create({ T, scene, renderer, family: follow.actor, assist, streets, exterior, p, second, on, message, controlsOff, canvas, point })
+    : null;
   function assistGoal() {
     if (upstairs && navigation) {
       const [x, y] = navigation.aim;
@@ -14896,6 +15428,7 @@ function explore(root, canvas, gl, wet, point = null) {
     }
     if (excursion || area !== "street") return walkGoal;
     if (!wet) return picked;
+    if (decisions) return decisions.goal();
     if (p.y > 18.5) return targets.find((t) => t.icon === "flag");
     // Leave room behind the family for the camera to pass the street lamps.
     const x = 20.64,
@@ -15207,7 +15740,7 @@ function explore(root, canvas, gl, wet, point = null) {
       }
       const d = Math.hypot(m.x - p.x, m.y - p.y);
       const threshold = wet && m.icon === "home" ? 1.09 :
-        wet && m.icon === "flag" && assist.running ? 0.36 : 2.05;
+        wet && m.icon === "flag" ? (assist.running ? 0.36 : decisions ? 1.42 : 2.05) : 2.05;
       if (d < threshold) nearby = m;
       loc.set(m.x * mirror, town.height(m.x, m.y) + 2.32, -m.y);
       loc.project(eye);
@@ -15250,7 +15783,7 @@ function explore(root, canvas, gl, wet, point = null) {
     }
     if (wet && !active) {
       // Point at the next corner in camera space, including the reversed district.
-      const [tx, ty, name] =
+      const [tx, ty, name] = decisions ? decisions.direction() :
         p.y >= 18.1
           ? [12, 20.9, "学校"]
           : p.y < -13 && Math.abs(p.x - 20) > 1.95
@@ -15260,7 +15793,7 @@ function explore(root, canvas, gl, wet, point = null) {
               : [20, 20, "坂の上"];
       destinationAngle = Math.atan2(tx - p.x, ty - p.y);
       needle.style.transform = "rotate(" + mirror * (destinationAngle - p.yaw) + "rad)";
-      assist.destination("学校");
+      assist.destination(decisions?.stopName() ?? "学校");
       const direction = name + "　" + Math.ceil(Math.hypot(tx - p.x, ty - p.y)) + " m";
       if (guideLabel.textContent !== direction) guideLabel.textContent = direction;
     }
@@ -15308,7 +15841,8 @@ function explore(root, canvas, gl, wet, point = null) {
       }
     }
     const l = Math.hypot(vx, vy);
-    const f = (dt * (upstairs ? 3.25 : pressed("ShiftLeft", "ShiftRight") ? 6.4 : 4.2)) / Math.max(l, 1);
+    const familyPace = area === "street" && decisions?.together;
+    const f = (dt * (familyPace ? 3.08 : upstairs ? 3.25 : pressed("ShiftLeft", "ShiftRight") ? 6.4 : 4.2)) / Math.max(l, 1);
     const dx = (Math.cos(p.yaw) * vx + Math.sin(p.yaw) * vy) * f,
       dy = (Math.cos(p.yaw) * vy - Math.sin(p.yaw) * vx) * f;
     const ox = p.x,
@@ -15336,6 +15870,7 @@ function explore(root, canvas, gl, wet, point = null) {
       )
         message("川には入れないよ。赤い橋で渡ろう");
     }
+    if (area === "street") decisions?.check(assist.running || dy > 0);
     const travel = Math.hypot(p.x - ox, p.y - oy);
     if (assist.noteProgress(travel, dt)) message("少し向きを変えて、もう一度黄色いボタンを押そう");
     effects.tick(area, travel);
@@ -15613,6 +16148,7 @@ function explore(root, canvas, gl, wet, point = null) {
   const packed = () => g.ready || bag.every((key) => g.kit.includes(key));
   const urgent = () => !second && g.turn >= 2;
   function enter(next) {
+    if (next === "school" && area === "street" && decisions?.pending && point?.area !== "school") return;
     dismiss();
     scout?.stop();
     controlsOff();
@@ -15692,6 +16228,7 @@ function explore(root, canvas, gl, wet, point = null) {
     interact.hidden = true;
     toast.classList.remove("show");
     mountPins();
+    if (!inside) decisions?.sync();
     if (relay) stationNext(g.step, false);
     else if (station) {
       g.step = Math.max(2, g.step);
@@ -16168,7 +16705,7 @@ function explore(root, canvas, gl, wet, point = null) {
     if (g.roadPractice) return endRoadPractice(true);
     friends.shade.visible = friends.paw.visible = true;
     goOut();
-    message(planner.observed ? "「道のたんてい」獲得！ 黄色の矢印へ" : "坂道へ出発！　黄色の矢印をたどろう");
+    message(decisions ? (planner.observed ? "「道のたんてい」獲得！　" : "") + "分かれ道で、通れる道を見つけよう" : "坂道へ出発！　黄色の矢印をたどろう");
   }
   function goOut() {
     if (!g.ready && !urgent() && (packed() || second)) act(second ? "call" : "prep", true);
@@ -16293,6 +16830,7 @@ function explore(root, canvas, gl, wet, point = null) {
     else if (!s.campus) message("記録したところから再開したよ", 1550);
   }
   mountPins();
+  decisions?.sync();
   if (point) restore(point);
   else if (excursion) {
     root.dataset.area = "street";
@@ -22016,6 +22554,7 @@ const notebook = (() => {
         ap: int(s.ap, 1, 3),
         ready: !!s.ready,
         departed: !!s.departed,
+        crossing: streetChoices.clean(s.crossing),
         riverBadge: !!s.riverBadge,
         seen: observations(s.seen),
         studied: observations(s.studied),
@@ -22130,6 +22669,7 @@ const notebook = (() => {
         "registered",
         "ready",
         "departed",
+        "crossing",
         "ap",
         "waits",
         "story",
@@ -22202,6 +22742,7 @@ const notebook = (() => {
       "registered",
       "ready",
       "departed",
+      "crossing",
       "ap",
       "waits",
       "log",
@@ -40296,7 +40837,7 @@ function help() {
     `
     <p>東京の架空の街で、豪雨と台風の２つのクエストに挑戦。安全な場所を目指そう！</p>
     <h3>${tile("home", 30)}3Dクエスト</h3>
-    <p>矢印キーか左下のスティックで歩き、黄色い輪に近づいてスペースキーか画面のボタンで調べよう。自宅のテレビで情報を確認して、水・薬・スマホを準備。玄関で道を選び、学校の体育館で受付を済ませて緑のマットに移動しよう。左上の「ミッション手帳」で行き先を決められるよ。</p>
+    <p>矢印キーか左下のスティックで歩き、黄色い輪に近づいてスペースキーか画面のボタンで調べよう。自宅のテレビで情報を確認して、水・薬・スマホを準備。玄関を出たら、分かれ道・坂の手前・校門で立ち止まるよ。景色や連絡を見て、家族でどう進むか決めよう。学校の体育館では受付を済ませて緑のマットへ。左上の「ミッション手帳」で行き先を決められるよ。</p>
     <h3>${tile("home", 30)}ハルと風の丘</h3><p>台風が来る前に家族と避難の約束を決め、当日は犬のハルも一緒に高台へ。黄色いボタンで足元の印まで移動し、もう一度押して調べよう。２日前の「ハルの探し物」は自由に遊べるよ。防災手帳から途中の場面や、避難先ごとの記録が開けるよ。</p>
     <h3>${tile("map", 30)}東京の川を調べる</h3>
     <p>東京都水防災総合情報システムの使い方を練習しよう。「情報センター」で４つの端末を回ったら、「公式の使い方」から家の人と近くの観測所を探そう。ゲームの地図は過去の記録だよ。</p>
@@ -40849,6 +41390,7 @@ function finish(ok, name, reason) {
         <div class="resultHead"><div class="medal">${ok ? confetti + `<img src="${art("cup")}" alt="トロフィー">` : tile("warn", 91)}</div>
         <div><h2>${name}</h2><div class="score"><strong>${total}</strong> / ${complete ? 100 : 50} 点</div></div></div>
         ${ok && result.log.some(e => e.label === "道のたんてい") ? `<div class="roadAward">${tile("map",32)}<div>道のたんてい　バッジ獲得<small>水で${g.id===2?"マンホールのふた":"横断歩道"}がかくれた道を避けたよ。</small></div></div>` : ""}
+        ${ok && g.story ? streetChoices.summary() : ""}
         <p class="reason">${reason}</p>
         ${missed ? `<p class="note">安全確保に成功！ 次の訓練では、安全なうちに${dataName()}グラフとカメラでも変化を調べよう。</p>` : ""}
         ${next ? primary("next", "家族で避難する　台風編へ") : complete ? primary("tokyoExplore", "東京の川を調べる") : primary("retry", "このステージに再挑戦")}
