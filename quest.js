@@ -1369,7 +1369,7 @@ function firstSteps() {
   openSheet(
     "遊び方",
     `<div class="firstSteps">
-    <div>${tile("home", 37)}<p><b>自宅からスタート</b>テレビで川を見て、スマホ・薬・飲み水を準備しよう。</p></div>
+    <div>${tile("home", 37)}<p><b>自宅からスタート</b>テレビで川を見て、スマホ・薬・飲み水を準備しよう。持ち物を探すときは、ハルをタップしてみてね。</p></div>
     <div>${tile("walk", 37)}<p><b>黄色のボタンで歩こう</b>目印まで歩いたら、もう一度押すと調べられるよ。左下のスティックで自由に歩いてもいいよ。</p></div>
     <div>${tile("flag", 37)}<p><b>高台の学校がゴール</b>玄関で道を選ぼう。学校で受付をしたら、緑のマットへ。</p></div>
    </div>
@@ -1397,6 +1397,7 @@ function title() {
         ${notebook.launch()}
       </nav>
     </div>
+    <button class="pawBubble" type="button" data-act="pawPlay" aria-label="ハルの道つなぎ　パズルで遊ぶ">${pawMark(19)}道つなぎ</button>
     <div class="pocketTokyo">${tokyoDesk.launch()}</div>
   </main>`;
   voxelLogo();
@@ -5557,6 +5558,1129 @@ function paintToy(canvas, rows, angle = 0.42, tilt = 0.32, palette = {}) {
 
 ;
 "use strict";
+// Each bit is an exit on the north, east, south or west side. Flooded tiles
+// deliberately have no exits, even if a submerged road is visible.
+const pawPaths = (() => {
+  const maps = [
+    ["はじめの一歩", [".^#^.", "#..^#", "S-|-G", "^#..^", ".^#^."]],
+    ["公園の角", ["^#.^.", "..A|G", "^.-^#", "S-D.#", ".#^.."]],
+    ["水の道をよけて", ["^...#", ".D-A.", "#|~|^", "St~wG", ".^~.#"]],
+    ["住宅街のぬけ道", ["#C||G", "^|#~.", "Dt-D^", "|~#|#", "S~|B."]],
+    ["ふたつの分かれ道", [".^.~~#", "D|v||B", "|#-^~-", "S|w~DG", "^#A||B", "..^#.."]],
+    ["夕やけの丘", ["^.#.^G", ".B|D#-", "^v~A|v", "CC~^~-", "|^D|uA", "S|A.^#"]],
+  ];
+  const exits = {
+    S: 15,
+    G: 15,
+    "|": 5,
+    "-": 10,
+    A: 3,
+    B: 6,
+    C: 12,
+    D: 9,
+    t: 7,
+    u: 14,
+    v: 13,
+    w: 11,
+    "+": 15,
+  };
+  const rotate = (bits) => ((bits << 1) & 15) | (bits >> 3);
+  const capes = [
+    { name: "いつものハル", need: 0, colors: ["ed5132", "b72919"] },
+    { name: "青空マント", need: 1, colors: ["18baff", "155cbe"] },
+    { name: "若葉マント", need: 3, colors: ["39d87f", "098470"] },
+    { name: "星空マント", need: 6, colors: ["9351ec", "472797"] },
+    { name: "金の王冠", need: 6, colors: ["ffb81b", "c92b43"], royal: true },
+  ];
+  const levels = maps.map(([name, rows]) => {
+    const cells = rows.join("");
+    return {
+      name,
+      n: rows.length,
+      cells,
+      start: cells.indexOf("S"),
+      goal: cells.indexOf("G"),
+      initial: Array.from(cells, (c) => exits[c] || 0),
+    };
+  });
+  function step(level, i, d) {
+    const n = level.n;
+    if ((d === 1 && i % n === n - 1) || (d === 3 && i % n === 0)) return -1;
+    return i + [-n, 1, n, -1][d];
+  }
+  function connected(level, tiles) {
+    const seen = new Set([level.start]),
+      queue = [level.start],
+      parent = [];
+    for (const i of queue) {
+      for (let dir = 0; dir < 4; dir++) {
+        const j = step(level, i, dir);
+        if (!seen.has(j) && tiles[i] & (1 << dir) && tiles[j] & (1 << (dir ^ 2))) {
+          seen.add(j);
+          queue.push(j);
+          parent[j] = i;
+        }
+      }
+    }
+    const route = [];
+    if (seen.has(level.goal)) {
+      for (let i = level.goal; i !== undefined; i = parent[i]) route.unshift(i);
+    }
+    return { seen, route };
+  }
+  // Find the cheapest simple route, not a prescribed answer. There can be
+  // several winning paths. Recompute from the player's board when hinting.
+  function solve(level, tiles) {
+    const visited = new Set(),
+      moves = [];
+    let best = null;
+    function visit(i, entry) {
+      if (best && moves.length >= best.length) return;
+      if (i === level.goal) {
+        best = moves.slice();
+        return;
+      }
+      visited.add(i);
+      for (let d = 0; d < 4; d++) {
+        const j = step(level, i, d);
+        if (!tiles[j] || visited.has(j)) continue;
+        const need = entry | (1 << d);
+        let bits = tiles[i];
+        const before = moves.length;
+        for (let turn = 0; turn < 4; turn++) {
+          if ((bits & need) === need) {
+            visit(j, 1 << (d ^ 2));
+            break;
+          }
+          bits = rotate(bits);
+          moves.push(i);
+        }
+        moves.length = before;
+      }
+      visited.delete(i);
+    }
+    visit(level.start, 0);
+    return best;
+  }
+  for (const level of levels) level.par = solve(level, level.initial)?.length;
+  const stars = (level, score) => (!score ? 0 : score <= level.par ? 3 : score <= level.par + 3 ? 2 : 1);
+  const crown = (best) => levels.every((l, i) => best[i] === l.par);
+  function clean(value) {
+    const best = levels.map((_, i) => {
+      const count = value?.best?.[i];
+      return Number.isInteger(count) && count >= levels[i].par && count <= 9999 ? count : 0;
+    });
+    const done = best.filter(Boolean).length;
+    const gear =
+      Number.isInteger(value?.gear) &&
+      capes[value.gear]?.need <= done &&
+      (!capes[value.gear].royal || crown(best))
+        ? value.gear
+        : 0;
+    return { best, gear };
+  }
+  function clear(state, level, moves) {
+    const next = clean(state);
+    const first = !next.best[level];
+    next.best[level] = Math.min(next.best[level] || 9999, moves);
+    const count = next.best.filter(Boolean).length;
+    const unlock =
+      crown(next.best) && !crown(state.best) ? 4 : first ? capes.findIndex((c) => c.need === count) : -1;
+    if (unlock > 0) next.gear = unlock;
+    return { next, unlock };
+  }
+  return { levels, rotate, step, connected, solve, stars, clean, clear, capes };
+})();
+
+;
+"use strict";
+// An oblique view keeps the touch grid rectangular. The road surface, the
+// pieces above it and the running dog use the same projection and coordinates.
+function pawBoard(canvas, level, index, gear) {
+  const g = canvas.getContext("2d");
+  const n = level.n,
+    side = 100 * n,
+    W = side + 28,
+    H = side * 0.82 + 82,
+    ox = 14,
+    oy = 59;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  canvas.style.aspectRatio = W + "/" + H;
+  const parent = canvas.parentElement;
+  parent.style.aspectRatio = W + "/" + H;
+  const hits = parent.querySelector(".pawHits");
+  hits.style.cssText =
+    "inset:" +
+    (oy / H) * 100 +
+    "% " +
+    (ox / W) * 100 +
+    "% " +
+    ((H - oy - side * 0.82) / H) * 100 +
+    "%;grid-template-columns:repeat(" +
+    n +
+    ",1fr);grid-template-rows:repeat(" +
+    n +
+    ",1fr)";
+  const palette = [
+    ["#78db63", "#59b440", "#d6ef6a", "#1797d3"],
+    ["#75d7a1", "#45ac78", "#caf594", "#148cba"],
+    ["#92d698", "#5fb58b", "#c0efa0", "#107bc2"],
+    ["#b2dd65", "#71b354", "#eff693", "#2b91cf"],
+    ["#6bce80", "#319667", "#a1e16d", "#1076bb"],
+    ["#f4b758", "#d58053", "#ffe886", "#5262b8"],
+  ][index];
+  const [grass, edge, lime, water] = palette;
+  const x = (i) => (i % n) * 100 + 50,
+    y = (i) => Math.floor(i / n) * 100 + 50;
+  const rect = (x, y, w, h, color) => {
+    g.fillStyle = color;
+    g.fillRect(x, y, w, h);
+  };
+  function poly(points, color) {
+    g.fillStyle = color;
+    g.beginPath();
+    for (let k = 0; k < points.length; k += 2) g.lineTo(points[k], points[k + 1]);
+    g.closePath();
+    g.fill();
+  }
+  function box(a, b, z, w, d, h, top, front, side) {
+    const l = a - z * 0.16 - w / 2,
+      r = l + w,
+      t = b - z - d / 2,
+      bot = t + d,
+      dx = -h * 0.16;
+    poly([l, bot, r, bot, r + dx, bot - h, l + dx, bot - h], front);
+    poly([r, t, r, bot, r + dx, bot - h, r + dx, t - h], side || front);
+    rect(l + dx, t - h, w, d, top);
+  }
+  function shadow(a, b, w, d) {
+    rect(a - w / 2, b - d / 2, w, d, "#0c41463b");
+  }
+  function tree(a, b, s, round) {
+    g.save();
+    g.translate(a, b);
+    g.scale(s, s);
+    shadow(5, 2, 46, 26);
+    box(0, 0, 0, 12, 12, 18, "#ba7238", "#82432e");
+    if (round) {
+      box(0, 0, 14, 46, 33, 22, "#8ad442", "#208343", "#17673a");
+      box(-3, -1, 36, 31, 23, 10, "#b8e956", "#5fb439", "#4c9b2b");
+      rect(-17, -52, 7, 4, "#ddff8f");
+    } else {
+      for (const [z, w, c, f] of [
+        [12, 46, "#2baf7b", "#0b7254"],
+        [24, 35, "#46cc81", "#148855"],
+        [36, 21, "#88eb81", "#20a862"],
+      ])
+        box(0, 0, z, w, w * 0.73, 13, c, f, "#12744d");
+    }
+    g.restore();
+  }
+  function home(i) {
+    const warm = i % 3 === 0;
+    shadow(4, 12, 75, 48);
+    box(0, 8, 0, 57, 40, 24, "#ffefbe", "#ffe2a9", "#ce9174");
+    rect(-11, 9, 13, 19, "#854536");
+    for (const a of [-25, 9]) {
+      rect(a, 8, 11, 11, "#fff8df");
+      rect(a + 1, 9, 9, 8, "#3775a4");
+    }
+    for (let k = 0; k < 4; k++)
+      box(
+        0,
+        8,
+        24 + 5 * k,
+        68 - 12 * k,
+        51,
+        5.5,
+        warm ? "#ff8352" : "#6396ea",
+        warm ? "#da4736" : "#2865be",
+        warm ? "#a93225" : "#274489",
+      );
+    box(17, 1, 35, 10, 10, 12, "#fff8df", "#d4b890");
+  }
+  function flag() {
+    shadow(4, 16, 82, 47);
+    box(1, 18, 0, 76, 35, 32, "#fffcde", "#fff0c4", "#c29877");
+    for (let k = 0; k < 5; k++) for (let j = 0; j < 2; j++) rect(-33 + k * 14, 7 + j * 13, 11, 9, "#3c8fbe");
+    box(0, 18, 32, 82, 39, 6, "#ff8860", "#db3c32", "#a82625");
+    box(0, 28, 0, 23, 18, 53, "#f7ffff", "#fff9e5", "#d4bb85");
+    rect(-12, 16, 17, 21, "#253e65");
+    rect(-10, 20, 13, 17, "#6fbbe8");
+    rect(-17, -16, 20, 21, "#162e57");
+    rect(-15, -14, 16, 17, "#ffffff");
+    rect(-8, -12, 3, 8, "#132143");
+    rect(-8, -6, 7, 3, "#132143");
+    rect(3, -73, 4, 51, "#343963");
+    rect(7, -73, 36, 22, "#bf2045");
+    rect(7, -75, 31, 20, "#ff354f");
+    rect(12, -71, 11, 5, "#ffbf91");
+  }
+  // Tiny articulated Shiba with the same colourways as the walking model.
+  function puppy(a, b, phase = 0, dir = 1, coat = gear, jump = 0) {
+    const [color, dark] = pawPaths.capes[coat].colors.map((c) => "#" + c);
+    g.save();
+    g.translate(a, b);
+    g.scale(dir, 1);
+    shadow(0, 18, 68, 25);
+    g.translate(0, -jump);
+    const foot = Math.sin(phase) * 5;
+    box(-18, 8, 0, 10, 13, 17, "#f09031", "#fff2ca");
+    box(14, 7, 0, 10, 13, 17, "#f09031", "#fff2ca");
+    box(-27, 13, 12, 14, 14, 19, "#fff0cd", "#ec7623");
+    box(-25, 11, 30, 19, 14, 9, "#ffe2a9", "#fff1ca");
+    box(-2, 14, 9, 44, 24, 22, "#ff9a38", "#e67523", "#a24c20");
+    for (const t of [-1, 1]) {
+      box(t * 15, 23, t * foot, 10, 10, 15, "#ffe784", "#fff4d2");
+    }
+    if (coat) {
+      box(-9, 15, 21, 37, 33, 12, color, dark);
+      rect(-20, 21 - 21, 7, 5, "#ffe463");
+      rect(-14, -3, 4, 12, "#ffe463");
+    }
+    box(10, 15, 25, 30, 30, 7, color, dark);
+    for (const k of [-1, 1]) box(11 + k * 17, 5, 59, 11, 12, 12, "#ffbf52", "#d56c26");
+    box(11, 9, 32, 48, 32, 29, "#ffb03f", "#f78b29", "#cc561b");
+    rect(-13, -18, 40, 11, "#fff1c5");
+    for (const k of [-1, 1]) {
+      rect(6 + k * 15, -30, 5, 9, "#1c2436");
+      rect(6 + k * 15, -30, 2, 3, "white");
+    }
+    box(10, 26, 32, 19, 9, 13, "#fff8e7", "#ffedc0");
+    rect(0, -16, 9, 6, "#25213b");
+    rect(2, -7, 6, 5, "#f66171");
+    if (coat === 4) {
+      rect(-8, -56, 29, 9, "#ffaf0f");
+      for (const xx of [-8, 4, 16]) rect(xx, -63, 5, 12, "#fff15c");
+      rect(4, -54, 5, 5, "#04dded");
+    }
+    g.restore();
+  }
+  function grassCell(i) {
+    const rand = seed(1411 + i * 171);
+    rect(-50, -50, 100, 100, grass);
+    for (let j = 0; j < 17; j++) {
+      const a = rand(92) - 46,
+        b = rand(92) - 46;
+      rect(a, b, 4 + rand(5), 3, rand(2) ? edge : lime);
+    }
+    for (let j = 0; j < 3; j++) {
+      const a = rand(85) - 43,
+        b = rand(82) - 38;
+      rect(a, b, 4, 8, edge);
+      rect(a - 2, b - 2, 8, 5, ["#ff6857", "#fffed2", "#ffe34e"][j]);
+    }
+  }
+  function flooded(i) {
+    const rand = seed(856 + i * 17);
+    rect(-50, -50, 100, 100, water);
+    for (let k = 0; k < 12; k++) {
+      const a = rand(79) - 44,
+        b = rand(87) - 44;
+      rect(a, b, 16, 4, "#63d8ff");
+      rect(a - 3, b + 4, 9, 3, "#93eaff");
+    }
+    rect(-35, -10, 70, 31, "#1742807a");
+    for (let k = 0; k < 2; k++) box(k * 48 - 24, 12, 0, 6, 8, 24, "#939db6", "#484560");
+    box(0, 10, 13, 68, 10, 15, "#ffffa1", "#ffcb31");
+    for (let k = 0; k < 4; k++)
+      poly([-35 + k * 17, -13, -27 + k * 17, -13, -20 + k * 17, 2, -28 + k * 17, 2], "#263049");
+    rect(-16, -30, 31, 33, "#faf4ca");
+    rect(-14, -28, 27, 29, "#e82a45");
+    rect(-10, -17, 19, 6, "#fff7f0");
+  }
+  const bg = document.createElement("canvas");
+  bg.width = canvas.width;
+  bg.height = canvas.height;
+  function plane() {
+    g.setTransform(
+      canvas.width / W,
+      0,
+      0,
+      (canvas.height / H) * 0.82,
+      (ox * canvas.width) / W,
+      (oy * canvas.height) / H,
+    );
+  }
+  plane();
+  rect(0, 16, side, side, "#193867");
+  rect(0, 10, side, side, "#83522c");
+  rect(0, 6, side, side, "#cc8f49");
+  rect(0, 1, side, side + 5, edge);
+  for (let i = 0; i < side; i += 15) rect(i, side + 10, 7, 5, "#ae7035");
+  for (let i = 0; i < n * n; i++) {
+    g.save();
+    g.translate(x(i), y(i));
+    if (level.cells[i] === "~") flooded(i);
+    else grassCell(i);
+    if (level.initial[i]) {
+      rect(-50, -50, 100, 100, "#355370");
+      rect(-49, -49, 98, 96, "#758993");
+    }
+    g.restore();
+  }
+  for (let i = 0; i < n * n; i++) {
+    g.save();
+    g.translate(x(i), y(i));
+    const c = level.cells[i];
+    if (c === "^") {
+      tree(-16, 13, 0.94, i % 2);
+      tree(23, 29, 0.69, !(i % 2));
+    }
+    if (c === "#") home(i);
+    if (c === "." && i % 4 === 2) tree(18, 23, 0.64, true);
+    g.restore();
+  }
+  bg.getContext("2d").drawImage(canvas, 0, 0);
+  function road(mask, lit) {
+    rect(-48, -48, 96, 94, lit ? "#8eeed6" : "#c7d6d9");
+    rect(-46, -46, 92, 90, lit ? "#36c7ab" : "#a0b5bb");
+    const road = lit ? "#126d73" : "#344967";
+    for (let d = 0; d < 4; d++) {
+      g.rotate(Math.PI / 2);
+      if (mask & (1 << ((d + 1) % 4))) {
+        rect(-29, -50, 58, 36, "#f4edcb");
+        rect(-25, -50, 50, 37, road);
+        rect(-3, -43, 6, 16, lit ? "#ffd850" : "#d7e7f0");
+      }
+    }
+    rect(-25, -25, 50, 50, road);
+    if (lit) {
+      rect(-7, -3, 14, 10, "#ffdf5c");
+      rect(-4, -6, 8, 5, "#ffdf5c");
+      for (let j = -1; j <= 1; j++) rect(j * 7 - 2, -14 + Math.abs(j) * 3, 5, 6, "#ffdf5c");
+    }
+    if (!lit) rect(-4, -4, 8, 8, "#d7e7f0");
+  }
+  function render(state, move, elapsed) {
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(bg, 0, 0);
+    plane();
+    const { seen, route } = state.links,
+      won = route.length > 0;
+    const progress = won ? Math.min(route.length - 1, elapsed / 154) : 0;
+    for (let i = 0; i < n * n; i++) {
+      if (!state.tiles[i]) continue;
+      const end = i === level.goal || i === level.start;
+      g.save();
+      g.translate(x(i), y(i));
+      if (move && move.id === i) {
+        const u = 1 - Math.pow(1 - move.t, 3);
+        const k = 1 - 0.22 * Math.sin(Math.PI * u);
+        g.scale(k, k);
+        g.rotate((-move.dir * (1 - u) * Math.PI) / 2);
+      }
+      if (end) {
+        rect(-50, -50, 100, 100, "#fff0ac");
+        rect(-46, -46, 92, 92, i === level.goal ? "#ffe4ae" : "#74e1be");
+      } else road(state.tiles[i], seen.has(i));
+      if (won && route.includes(i) && route.indexOf(i) <= progress) {
+        g.strokeStyle = "#ffde48";
+        g.lineWidth = 5;
+        g.strokeRect(-46, -46, 92, 92);
+      }
+      g.restore();
+    }
+    g.save();
+    g.translate(x(level.goal), y(level.goal));
+    flag();
+    g.restore();
+    const p = route[Math.floor(progress)] ?? level.start,
+      q = route[Math.ceil(progress)] ?? p;
+    const frac = progress % 1,
+      dx = x(q) - x(p),
+      dy = y(q) - y(p);
+    const a = x(p) + frac * dx,
+      b = y(p) + frac * dy + 14;
+    const arrive = won && progress === route.length - 1;
+    puppy(a, b, progress * 6.28, dx < 0 ? -1 : 1, gear, arrive ? 7 : 0);
+    if (arrive) {
+      const rng = seed(492 + index);
+      for (let i = 0; i < 43; i++) {
+        const u = rng(side - 6),
+          v = rng(side);
+        if (state.tiles[Math.floor(u / 100) + n * Math.floor(v / 100)]) continue;
+        rect(u, v, 6, 9, ["#ff4770", "#ffffc0", "#ffda36", "#814ad9"][i % 4]);
+      }
+      const xx = a - 33,
+        yy = b - 75;
+      rect(xx, yy, 7, 12, "#ed2254");
+      rect(xx + 10, yy, 7, 12, "#ed2254");
+      rect(xx + 3, yy + 4, 11, 12, "#ed2254");
+      rect(xx + 6, yy + 16, 5, 4, "#ed2254");
+    }
+  }
+  return render;
+}
+
+;
+"use strict";
+function pawMark(size = 24) {
+  return (
+    '<svg aria-hidden="true" width="' +
+    size +
+    '" height="' +
+    size +
+    '" viewBox="0 0 28 26" fill="currentColor"><path d="M1 7h5v6H1zM7 2h5v8H7zm9 0h5v8h-5zm6 5h5v6h-5zM10 12h8v3h3v3h2v6h-6v-2h-6v2H5v-6h2v-3h3z"/></svg>'
+  );
+}
+function pawLink() {
+  const saved = notebook.paws(),
+    done = saved.best.filter(Boolean).length;
+  return (
+    '<button type="button" class="pawLink" data-act="pawPlay">' +
+    pawMark(28) +
+    "<span>ハルの道つなぎ<small>道を回して学校へ！　" +
+    done +
+    " / 6</small></span>" +
+    icon("next", 18) +
+    "</button>"
+  );
+}
+const pawGame = (() => {
+  const { levels, clean, solve, rotate, connected, capes, stars } = pawPaths;
+  let release = null;
+  function open() {
+    if (layer.open) dismiss();
+    let saved = notebook.paws();
+    let index = saved.best.findIndex((v) => !v);
+    if (index < 0)
+      index = Math.max(
+        0,
+        levels.findIndex((l, i) => saved.best[i] > l.par),
+      );
+    let current,
+      state,
+      draw,
+      lastTime = 0,
+      frame = 0,
+      chosen = -1,
+      random = false,
+      rounds = 0;
+    const total = () => levels.reduce((a, l, i) => a + stars(l, saved.best[i]), 0);
+    const cleared = () => saved.best.filter(Boolean).length;
+    openSheet(
+      "ハルの道つなぎ",
+      `
+      <div class="pawPlay">
+       <div class="pawMat"><canvas aria-hidden="true"></canvas><div role="group" class="pawHits"></div></div>
+       <section class="pawPanel">
+        <nav aria-label="遊ぶ面を選ぶ" class="pawLevels"></nav>
+        <div class="pawStats"></div>
+        <div class="pawInfo" role="status" aria-live="polite"></div>
+        <div class="pawActions"></div>
+        <div class="pawCloset"></div>
+       </section>
+      </div>`,
+      false,
+    );
+    layer.classList.add("pawDialog");
+    const q = (s) => layer.querySelector(s),
+      grid = q(".pawHits"),
+      panel = q(".pawPanel"),
+      canvas = q("canvas");
+    const title = q("#dialogTitle");
+    title.insertAdjacentHTML("afterbegin", pawMark(25));
+    title.insertAdjacentHTML("afterend", soundButton());
+    const button = (act, txt, attrs = "") =>
+      '<button type="button" data-paw="' + act + '" ' + attrs + ">" + txt + "</button>";
+    const turns = () => state.moves.length;
+    const label = (bits) => ["上", "右", "下", "左"].filter((_, i) => bits & (1 << i)).join("・");
+    const goal = () => state.links.route.length > 0;
+    const cells = () => grid.querySelectorAll("button");
+    function refreshGrid() {
+      for (const b of cells()) {
+        const i = Number(b.dataset.pawCell),
+          lit = state.links.seen.has(i);
+        b.setAttribute(
+          "aria-label",
+          Math.floor(i / current.n) +
+            1 +
+            "行" +
+            ((i % current.n) + 1) +
+            "列　" +
+            label(state.tiles[i]) +
+            "の道" +
+            (lit ? "　ハルとつながった" : "") +
+            "　右に回す",
+        );
+        b.disabled = goal();
+        b.classList.toggle("pawHint", !goal() && chosen === i);
+      }
+    }
+    function levelsBar() {
+      q(".pawLevels").innerHTML = levels
+        .map((level, i) => {
+          const count = stars(level, saved.best[i]);
+          const status = saved.best[i] ? "　星" + count + "個　ベスト" + saved.best[i] + "手" : "　未クリア";
+          return button(
+            "level" + i,
+            "<b>" +
+              (i + 1) +
+              "</b><small>" +
+              "★".repeat(count) +
+              "<i>" +
+              "★".repeat(3 - count) +
+              "</i></small>",
+            'aria-label="' +
+              (i + 1) +
+              "面　" +
+              level.name +
+              status +
+              '" aria-pressed="' +
+              (!random && i === index) +
+              '"',
+          );
+        })
+        .join("");
+    }
+    function closet() {
+      q(".pawCloset").innerHTML =
+        "<div>" +
+        button(
+          "gear",
+          '<i style="--cape:#' +
+            capes[saved.gear].colors[0] +
+            '">' +
+            pawMark(18) +
+            "</i> " +
+            capes[saved.gear].name +
+            "　着がえ " +
+            icon("next", 14),
+        ) +
+        "<b>★ " +
+        total() +
+        " / " +
+        levels.length * 3 +
+        "</b></div>";
+    }
+    function gear() {
+      const unlocked = cleared();
+      const royal = total() === 18;
+      q(".pawCloset").innerHTML =
+        '<div class="pawCoats">' +
+        capes
+          .map(({ name, need, colors, royal: gold }, i) =>
+            button(
+              "coat" + i,
+              '<i style="--cape:#' +
+                colors[0] +
+                '">' +
+                pawMark(19) +
+                "</i><small>" +
+                (gold && !royal
+                  ? "★18個"
+                  : need > unlocked
+                    ? need + "面で開く"
+                    : ["いつもの", "青空", "若葉", "星空", "王冠"][i]) +
+                "</small>",
+              'aria-label="' +
+                name +
+                '" aria-pressed="' +
+                (saved.gear === i) +
+                '" ' +
+                (unlocked < need || (gold && !royal) ? "disabled" : ""),
+            ),
+          )
+          .join("") +
+        "</div>";
+    }
+    function stats() {
+      q(".pawStats").innerHTML =
+        "<b>" +
+        (random ? "おかわり " + (rounds + (goal() ? 0 : 1)) + "問目" : current.name) +
+        "</b><span>" +
+        turns() +
+        "手 <small>最少 " +
+        current.par +
+        "手</small></span>";
+    }
+    function info(text) {
+      q(".pawInfo").innerHTML = text;
+    }
+    function actions() {
+      q(".pawActions").innerHTML =
+        button("undo", "１手戻す", turns() ? "" : "disabled") +
+        button("reset", "やり直す") +
+        button("hint", "ヒント") +
+        (cleared() === levels.length && !random ? button("bonus", "おかわり") : "");
+    }
+    function start(i, shuffle = false) {
+      cancelAnimationFrame(frame);
+      index = i;
+      random = shuffle;
+      current = levels[i];
+      const tiles = current.initial.slice();
+      if (shuffle) {
+        for (let trial = 0; trial < 24; trial++) {
+          for (let k = 0; k < tiles.length; k++) {
+            for (let t = Math.floor(Math.random() * 4); t > 0; t--) tiles[k] = rotate(tiles[k]);
+          }
+          if (solve(current, tiles).length >= 4) break;
+        }
+        if (!solve(current, tiles).length) tiles.splice(0, tiles.length, ...current.initial);
+        current = { ...current, initial: tiles.slice(), par: solve(current, tiles).length };
+      }
+      state = { moves: [], tiles, links: connected(current, tiles) };
+      chosen = !i && !random ? solve(current, tiles)[0] : -1;
+      grid.innerHTML = tiles
+        .map((v, k) =>
+          !v || v === 15
+            ? ""
+            : '<button type="button" data-paw-cell="' +
+              k +
+              '" style="grid-area:' +
+              (Math.floor(k / current.n) + 1) +
+              " / " +
+              ((k % current.n) + 1) +
+              '"></button>',
+        )
+        .join("");
+      const position = (k) => Math.floor(k / current.n) + 1 + "行" + ((k % current.n) + 1) + "列";
+      grid.setAttribute(
+        "aria-label",
+        "ハルは" +
+          position(current.start) +
+          "。学校は" +
+          position(current.goal) +
+          "。道を押すと時計回りに90度回るよ。",
+      );
+      draw = pawBoard(canvas, current, i, saved.gear);
+      draw(state, null, 0);
+      panel.classList.remove("pawWon");
+      levelsBar();
+      stats();
+      refreshGrid();
+      actions();
+      closet();
+      if (!shuffle && saved.best[i])
+        info(
+          "<b>ベスト " +
+            saved.best[i] +
+            "手</b>　" +
+            (total() === 18
+              ? "全６面で星３つ達成！　おかわりでも遊べるよ。"
+              : "最少手数で星３つ。星18個で金の王冠をゲット！"),
+        );
+      else
+        info(
+          !i
+            ? "<b>真ん中の道をタップ！</b>　道を回してハルと学校をつなごう。"
+            : current.cells.includes("~")
+              ? "<b>水につかった道は通れないよ。</b>　道をタップして学校までつなごう。"
+              : "<b>道を押すと右に回るよ。</b>　ハルの足あとを学校までつなごう。",
+        );
+      layer.scrollTop = 0;
+    }
+    function finish() {
+      const rank = stars(current, turns());
+      let notice = "";
+      if (random) {
+        rounds++;
+        notice = "おかわり " + rounds + "問クリア！";
+      } else {
+        const prev = saved.best[index];
+        const { next, unlock } = pawPaths.clear(saved, index, turns());
+        saved = next;
+        notebook.setPaws(saved);
+        if (unlock > 0) draw = pawBoard(canvas, current, index, saved.gear);
+        const link = document.querySelector(".tripResult .pawLink");
+        if (link) link.outerHTML = pawLink();
+        notice =
+          unlock === 4
+            ? "星18個！　金の王冠をゲット！"
+            : unlock > 0
+              ? capes[unlock].name + "をゲット！　本編でも着られるよ。"
+              : prev && turns() < prev
+                ? "自己ベスト更新！"
+                : rank === 3
+                  ? "最少の手数でつながった！"
+                  : "最少 " + current.par + " 手に挑戦してみよう。";
+      }
+      const next = levels.map((_, i) => (index + i + 1) % levels.length).find((i) => !saved.best[i]);
+      panel.classList.add("pawWon");
+      levelsBar();
+      closet();
+      stats();
+      info("<b><em>" + "★".repeat(rank) + "☆".repeat(3 - rank) + "</em> 学校に到着！</b> " + notice);
+      const all = next === undefined;
+      q(".pawActions").innerHTML =
+        button("reset", "もう一度") +
+        (all ? button("bonus", "おかわり") : button("advance", "次の面へ " + icon("next", 18))) +
+        (all ? button("return", "もどる") : "");
+      q("[data-paw=" + (all ? "bonus" : "advance") + "]").focus({ preventScroll: true });
+      tone(1120, 0.16, 0.07, 0.033);
+    }
+    function animate(id, dir) {
+      cancelAnimationFrame(frame);
+      const won = goal(),
+        duration = won ? (state.links.route.length - 1) * 154 : 0;
+      if (reduced.matches) {
+        draw(state, null, duration);
+        return;
+      }
+      let t = 0;
+      lastTime = performance.now();
+      const render = (now) => {
+        t += Math.min(50, Math.max(0, now - lastTime));
+        lastTime = now;
+        draw(state, t < 132 ? { id, dir, t: t / 132 } : null, Math.max(0, t - 132));
+        if (t < 132 + duration) frame = requestAnimationFrame(render);
+      };
+      frame = requestAnimationFrame(render);
+    }
+    function move(k, undo = false) {
+      if (goal() || !state.tiles[k] || state.tiles[k] === 15) return;
+      const old = state.links.seen.size;
+      if (!undo) state.moves.push(k);
+      state.tiles[k] = undo ? rotate(rotate(rotate(state.tiles[k]))) : rotate(state.tiles[k]);
+      state.links = connected(current, state.tiles);
+      chosen = -1;
+      refreshGrid();
+      stats();
+      tone(state.links.seen.size > old ? 830 : 520, 0.09, 0, 0.033, "sine");
+      if (goal()) finish();
+      else {
+        q('[data-paw="undo"]').disabled = !turns();
+        info(
+          undo
+            ? "１手戻したよ。"
+            : state.links.seen.size > old
+              ? "<b>つながった！</b>　足あとの先の道も回してみよう。"
+              : "緑の道はハルとつながっているよ。学校までの道を探そう。",
+        );
+      }
+      animate(k, undo ? -1 : 1);
+    }
+    function click(e) {
+      const b = e.target.closest("button");
+      if (!b || b.disabled) return;
+      if (!b.dataset.paw && b.dataset.pawCell == null) return;
+      try {
+        initSound();
+      } catch {}
+      if (b.dataset.pawCell != null) return move(Number(b.dataset.pawCell));
+      const key = b.dataset.paw;
+      if (key === "undo" && turns() && !goal()) return move(state.moves.pop(), true);
+      if (key === "hint" && !goal()) {
+        const plan = solve(current, state.tiles);
+        chosen = plan[0];
+        refreshGrid();
+        const times = plan.filter((k) => k === chosen).length;
+        info("<b>黄色いわくの道を " + times + " 回タップ。</b>　足あとの先を見てね。");
+      }
+      if (key === "reset") {
+        if (random) {
+          // Keep this exact layout on a retry.
+          state = { moves: [], tiles: current.initial.slice(), links: connected(current, current.initial) };
+          chosen = -1;
+          cancelAnimationFrame(frame);
+          draw(state, null, 0);
+          refreshGrid();
+          stats();
+          actions();
+          panel.classList.remove("pawWon");
+          info("同じ町でもう一度！");
+        } else start(index);
+      }
+      if (key === "gear") {
+        gear();
+        if (!goal()) info("クリアした面が増えるとマントがもらえるよ。星18個で金の王冠！");
+      }
+      if (key.startsWith("coat")) {
+        saved = clean({ ...saved, gear: Number(key.slice(4)) });
+        notebook.setPaws(saved);
+        cancelAnimationFrame(frame);
+        draw = pawBoard(canvas, current, index, saved.gear);
+        draw(state, null, 1e5);
+        closet();
+        info("本編のハルも「" + capes[saved.gear].name + "」になるよ。");
+      }
+      if (key.startsWith("level")) start(Number(key.slice(5)));
+      if (key === "advance")
+        start(levels.map((_, i) => (index + i + 1) % levels.length).find((i) => !saved.best[i]) ?? 0);
+      if (key === "bonus") start(2 + Math.floor(Math.random() * 4), true);
+      if (key === "return") dismiss();
+    }
+    const play = q(".pawPlay");
+    play.addEventListener("click", click);
+    release = () => {
+      for (const el of document.querySelectorAll(".cover [data-act=sound],.tripResult [data-act=sound]"))
+        el.outerHTML = soundButton();
+      cancelAnimationFrame(frame);
+      play.removeEventListener("click", click);
+      layer.classList.remove("pawDialog");
+    };
+    start(index);
+  }
+  return {
+    open,
+    release() {
+      release?.();
+      release = null;
+    },
+  };
+})();
+
+;
+"use strict";
+// Haru can scout a room. Both the player and the dog still have to use
+// walkable floor, and the dog never takes a decision or collects an item.
+function dressHaru(town, pup, gear) {
+  if (!gear) return;
+  const [fabric, trim] = pawPaths.capes[gear].colors;
+  const gold = "ffdc47",
+    light = "fff0a0";
+  const outfit = [
+    [0, 3.4, 5.3, 10.4, 6.4, 3.42, fabric],
+    [0, 6.4, 4.18, 10.88, 2.6, 3.87, fabric],
+    [0, 7.4, 4.05, 11.02, 0.87, 4.12, trim],
+    [0, 7.89, 5.29, 1.19, 0.17, 2.35, gold],
+    [0, 7.9, 5.89, 2.57, 0.24, 1.1, light],
+    [0, -4.13, 6, 5.1, 1.01, 1.97, trim],
+    [0, -4.73, 5.37, 2.18, 0.53, 2.01, gold],
+    [0, 1.85, 16.54, 5.82, 5.64, 0.64, trim],
+    [0, 1.55, 17.14, 4.56, 4.26, 1.14, fabric],
+    [0, 1.5, 18.28, 1.46, 1.43, 0.57, gold],
+  ];
+  for (const sign of [-1, 1]) {
+    outfit.push([sign * 5.25, 2.87, 4.14, 0.85, 7.32, 3.8, fabric]);
+    outfit.push([sign * 5.25, 2.88, 3.65, 1.01, 7.42, 0.54, trim]);
+  }
+  if (gear === 4) {
+    outfit.push([0, 1.73, 18.15, 5.76, 5.27, 1.12, gold], [0, 1.71, 19.27, 3.65, 3.32, 0.51, "ad2852"]);
+    for (const x of [-2.3, 0, 2.3])
+      for (const y of [-0.43, 3.87]) outfit.push([x, y, 19.24, 1.02, 0.98, x === 0 ? 2.24 : 1.43, light]);
+    for (const y of [-1.02, 4.48]) outfit.push([0, y, 18.2, 1.24, 0.38, 1.16, "18ddff"]);
+  }
+  town.batch(outfit, pup).name = "haru-cape-" + gear;
+}
+
+function makePawScout(T, scene, root, dog, pup, player, eye, on, follow) {
+  const bubble = document.createElement("button");
+  bubble.type = "button";
+  bubble.className = "pawScout";
+  bubble.hidden = true;
+  root.append(bubble);
+  const prints = new T.Group();
+  scene.add(prints);
+  const stamp = new T.BoxGeometry(1, 1, 1);
+  const yellow = new T.MeshBasicMaterial({ color: 0xffdf32 });
+  const ink = new T.MeshBasicMaterial({ color: 0x105080 });
+  const spot = new T.Vector3();
+  // One pool for all searches. The footprints sit above the floor, and
+  // keep their world positions when the player turns the view.
+  function mark(x, y, yaw, num) {
+    let footprint = prints.children[num];
+    if (!footprint) {
+      footprint = new T.Group();
+      for (const [u, v, w, h] of [
+        [0, 0, 0.13, 0.099],
+        [-0.076, 0.098, 0.05, 0.056],
+        [0, 0.128, 0.05, 0.056],
+        [0.076, 0.098, 0.05, 0.056],
+      ]) {
+        for (const m of [ink, yellow]) {
+          const toe = new T.Mesh(stamp, m);
+          const rim = m === ink ? 0.03 : 0;
+          toe.position.set(u, m === ink ? 0 : 0.007, -v);
+          toe.scale.set(w + rim, 0.006, h + rim);
+          footprint.add(toe);
+        }
+      }
+      prints.add(footprint);
+    }
+    const side = num % 2 === 0 ? 0.092 : -0.092;
+    footprint.position.set(x + Math.cos(yaw) * side, 0.083, -y + Math.sin(yaw) * side);
+    footprint.rotation.y = -yaw;
+    footprint.visible = true;
+  }
+  let goal = null,
+    route = [],
+    count = 0,
+    remainder = 0,
+    phase = 0,
+    status = "",
+    foundAt = 0,
+    returning = false,
+    cheer = 0,
+    destination = null,
+    pose = { stride: 0, phase: 0 };
+  const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const hideTracks = () => {
+    for (const f of prints.children) f.visible = false;
+    count = 0;
+    remainder = 0;
+  };
+  function stop() {
+    goal = null;
+    destination = null;
+    route = [];
+    returning = false;
+    cheer = 0;
+    hideTracks();
+    bubble.hidden = true;
+    root.removeAttribute("data-scout");
+  }
+  function call(town, target) {
+    if (!target || target.disabled || !["tv", "meds", "phone", "water"].includes(target.key)) return;
+    if (goal === target) {
+      follow(target);
+      return;
+    }
+    stop();
+    const path = createWalkingGuide(town, target)(dog);
+    if (!path.length) {
+      follow(target);
+      return;
+    }
+    route = path.slice();
+    goal = target;
+    foundAt = -1;
+    root.dataset.scout = "looking";
+    tone(760, 0.075, 0, 0.03, "sine");
+  }
+  function collect(target) {
+    const found = target === goal;
+    if (found) notebook.earn("buddy");
+    cheer = 1.12;
+    if (reduced.matches) return found;
+    // An item flies to the bag counter. The move is purely visual.
+    const pickup = document.createElement("span");
+    pickup.className = "pawPickup";
+    pickup.innerHTML = tile(target.icon, 35);
+    const rect = root.getBoundingClientRect(),
+      dest = root.querySelector(".expedition").getBoundingClientRect();
+    const start = spot.copy(pup.position).project(eye);
+    const x = Math.max(28, Math.min(rect.width - 28, (1 + start.x) * 0.5 * rect.width));
+    const y = Math.max(60, Math.min(rect.height - 60, (1 - start.y) * 0.5 * rect.height - 55));
+    pickup.style.left = x + "px";
+    pickup.style.top = y + "px";
+    pickup.style.setProperty("--collectX", dest.right - rect.left - 26 - x + "px");
+    pickup.style.setProperty("--collectY", dest.top - rect.top + 37 - y + "px");
+    root.append(pickup);
+    pickup.addEventListener("animationend", () => pickup.remove(), { once: true });
+    return found;
+  }
+  function advance(dt, town, aim, clock) {
+    if (cheer > 0) cheer = Math.max(0, cheer - dt);
+    if (goal && (goal.disabled || goal !== aim)) {
+      goal = null;
+      destination = null;
+      hideTracks();
+      route = [];
+      returning = true;
+      root.removeAttribute("data-scout");
+    }
+    if (!goal && !returning) return null;
+    if (returning) {
+      if (gap(player, dog) < 1.37) {
+        returning = false;
+        return null;
+      }
+      if (!destination || gap(destination, player) > 0.8 || !route.length) {
+        destination = { x: player.x, y: player.y };
+        route = createWalkingGuide(town, destination)(dog).slice();
+        if (!route.length) {
+          returning = false;
+          return null;
+        }
+      }
+    }
+    while (route.length && gap(dog, route[0]) < 0.05) route.shift();
+    const target = route[0];
+    let moved = 0;
+    if (target) {
+      const dir = Math.atan2(target.x - dog.x, target.y - dog.y);
+      const step = Math.min(dt * (returning ? 6.4 : 4.65), gap(dog, target));
+      const x = dog.x + Math.sin(dir) * step,
+        y = dog.y + Math.cos(dir) * step;
+      if (town.canStand(x, y, 0.16)) {
+        moved = step;
+        dog.x = x;
+        dog.y = y;
+        dog.direction +=
+          Math.atan2(Math.sin(dir - dog.direction), Math.cos(dir - dog.direction)) * (1 - Math.exp(-dt * 15));
+        remainder += step;
+        if (!returning && remainder >= 0.49 && count < 25) {
+          mark(x, y, dir, count++);
+          remainder -= 0.49;
+        }
+      } else {
+        stop();
+        return null;
+      }
+    } else if (goal) {
+      if (foundAt < 0) {
+        foundAt = clock;
+        root.dataset.scout = "found";
+        tone(1050, 0.095, 0, 0.028);
+      }
+      const yaw = Math.atan2(player.x - dog.x, player.y - dog.y);
+      dog.direction +=
+        Math.atan2(Math.sin(yaw - dog.direction), Math.cos(yaw - dog.direction)) * (1 - Math.exp(-dt * 9));
+    }
+    phase += moved * 3.3;
+    pose.stride += ((moved > 0 ? 1 : 0) - pose.stride) * (1 - Math.exp(-dt * 14));
+    pose.phase = phase;
+    return pose;
+  }
+  function show(aim, active, moving, fp, clock) {
+    const eligible =
+      aim && !aim.disabled && aim !== active && ["tv", "meds", "water", "phone"].includes(aim.key);
+    const shown = !moving && !fp && !returning && eligible;
+    if (!reduced.matches && goal && foundAt > 0 && clock - foundAt < 0.39) {
+      pup.position.y += 0.18 * Math.sin((Math.PI * (clock - foundAt)) / 0.39);
+    }
+    if (!reduced.matches && cheer > 0.66)
+      pup.position.y += 0.13 * Math.sin((Math.PI * (1.12 - cheer)) / 0.46);
+    if (!shown && cheer <= 0) {
+      bubble.hidden = true;
+      return;
+    }
+    spot.copy(pup.position);
+    spot.y += 0.96;
+    spot.project(eye);
+    const width = root.clientWidth,
+      height = root.clientHeight;
+    if (spot.z < 0 || spot.z > 1 || (Math.abs(spot.x) > 1.25 && !goal)) {
+      bubble.hidden = true;
+      return;
+    }
+    const mode = cheer > 0 ? "happy" : goal ? (foundAt < 0 ? "looking" : "found") : "invite";
+    if (mode !== status) {
+      status = mode;
+      bubble.dataset.mode = mode;
+      bubble.disabled = mode === "happy";
+      bubble.innerHTML =
+        mode === "happy"
+          ? "♥"
+          : pawMark(17) +
+            "<span>" +
+            (mode === "found" ? "ついていく" : mode === "looking" ? "くんくん…" : "ハルにお願い") +
+            "</span>";
+      bubble.setAttribute(
+        "aria-label",
+        mode === "happy" ? "ハルが喜んでいる" : mode === "invite" ? "ハルに探してもらう" : "ハルについていく",
+      );
+    }
+    const half = mode === "happy" ? 25 : Math.max(63, Math.ceil(bubble.offsetWidth / 2) + 6);
+    bubble.hidden = false;
+    bubble.style.left = Math.max(half, Math.min(width - half, ((1 + spot.x) * width) / 2)) + "px";
+    bubble.style.top =
+      Math.max(Math.min(139, height * 0.33), Math.min(height * 0.72, ((1 - spot.y) * height) / 2 - 4)) + "px";
+  }
+  on(bubble, "click", () => {
+    if (!bubble.disabled) follow(null);
+  });
+  return { call, advance, collect, show, stop };
+}
+
+;
+"use strict";
 function separateVoxelFaces(data) {
   // Rectangles on the same plane with different paint can alternate as
   // the camera moves. Find them once, when building a batch. Do not lift
@@ -6343,6 +7467,7 @@ function makeFriends(T, scene, town) {
     return foot;
   });
   town.batch(dog, pup);
+  dressHaru(town, pup, notebook.paws().gear);
   const tailMesh = town.batch(tail, pup);
   tailMesh.position.set(4, 4, -4);
   const shade = town.shadow(0, 0, 0, 1.58, 1.19),
@@ -13313,9 +14438,9 @@ function walkHelp() {
     <p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。</p>
     <details class="helpFold"><summary>キーボード・スマホ・地図の操作</summary>
     <h3>${tile("walk", 28)}パソコン</h3>
-    <p>WASD または矢印キーで移動。ドラッグや Q・E で見回せるよ。Shift を押しながら移動すると早歩き。V で視点、M で地図、スペースで調べるよ。</p>
+    <p>自宅で「ハルにお願い」を押すか、H キーでハルにお手伝いを頼めるよ。WASD または矢印キーで移動。ドラッグや Q・E で見回せるよ。Shift を押しながら移動すると早歩き。V で視点、M で地図、スペースで調べるよ。</p>
     <h3>${tile("map", 28)}スマホ・タブレット</h3>
-    <p>左下のスティックで移動。景色を指でなぞると向きが変わるよ。視点を変えるときは右上のメニューの「操作・音声・表示」か、目のボタンを使おう。</p>
+    <p>左下のスティックで移動。景色を指でなぞると向きが変わるよ。視点を変えるときは右上のメニューの「カメラ・音声・表示」か、目のボタンを使おう。</p>
     <p>左上の目標を押すと詳しい情報が開くよ。案内矢印を押すか R キーで、進む方向に向き直せるよ。${walking.wet ? "" : "「行き先を選ぶ」で歩ける道を地図に表示できるよ。"}</p>
     <p class="note">ゲームの街は架空です。実際に増水している川や橋には近づかないでください。</p>
     <h3>${tile("map", 28)}地図と音声</h3>
@@ -13753,6 +14878,16 @@ function explore(root, canvas, gl, wet, point = null) {
   const updatePocket = pocketWalk.attach(root);
   let walkGoal = null,
     waypoint = null;
+  const scout = root.classList.contains("firstTrip")
+    ? makePawScout(T, scene, root, dog, pup, p, eye, on, (m) => m ? walkToMark(m) : requestScout())
+    : null;
+  function requestScout() {
+    if (!scout || area !== "home" || mapLarge || planner?.open || layer.open || fp || celebrating ||
+        !walkGoal || walkGoal === active || urgent() || packed()) return;
+    controlsOff();
+    scout.call(town, walkGoal);
+    canvas.focus({ preventScroll: true });
+  }
   function assistGoal() {
     if (upstairs && navigation) {
       const [x, y] = navigation.aim;
@@ -13913,6 +15048,10 @@ function explore(root, canvas, gl, wet, point = null) {
       items.map((t) => t[1]),
       false,
     )[0];
+    if (scout && !fp) {
+      const touch = ray.intersectObject(pup, true)[0];
+      if (touch && (!hit || touch.distance < hit.distance)) return requestScout();
+    }
     if (!hit) return;
     const [target] = items.find((t) => t[1] === hit.object);
     if (target.key === "tv") {
@@ -13939,6 +15078,10 @@ function explore(root, canvas, gl, wet, point = null) {
     }
     if (e.code === "Space" && e.target.closest(".landmark")) return;
     if (e.code === "Space" && e.target.closest("button") && (!active || mapLarge)) return;
+    if (e.code === "KeyH" && scout && area === "home" && !e.repeat) {
+      e.preventDefault();
+      return requestScout();
+    }
     if (e.code === "KeyP" && !mapLarge && !e.repeat && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       takePhoto();
@@ -14222,7 +15365,15 @@ function explore(root, canvas, gl, wet, point = null) {
     p.h += (town.floor(p.x, p.y) - p.h) * (1 - Math.exp(-dt * (upstairs ? 40 : 24)));
     avatar.position.set(p.x * mirror, p.h, -p.y);
     avatar.rotation.y = Math.PI - bearing * mirror;
-    // Follow just off the path rather than hiding the dog behind the backpack.
+    const searching = area === "home" && scout?.advance(dt, town, walkGoal, clock);
+    if (!searching) followDog(dt);
+    const motion = searching || { stride, phase };
+    dog.h += (town.floor(dog.x, dog.y) - dog.h) * (1 - Math.exp(-dt * 19));
+    pup.position.set(dog.x * mirror, dog.h + motion.stride * 0.058 * Math.abs(Math.sin(motion.phase * 1.21)), -dog.y);
+    pup.rotation.y = Math.PI - dog.direction * mirror;
+    friends.pose(clock, phase, stride, fp, area !== "street", motion);
+  }
+  function followDog(dt) {
     const side = mirror * 0.99;
     const formation = follow && !fp && area === "street" ? p.yaw : bearing;
     const tx = p.x + Math.cos(formation) * side - Math.sin(formation) * 0.42;
@@ -14254,10 +15405,6 @@ function explore(root, canvas, gl, wet, point = null) {
       }
     }
     if (firstMove && d < 0.25) dog.direction = ease(dog.direction, bearing, 1 - Math.exp(-dt * 9));
-    dog.h += (town.floor(dog.x, dog.y) - dog.h) * (1 - Math.exp(-dt * 19));
-    pup.position.set(dog.x * mirror, dog.h + stride * 0.058 * Math.abs(Math.sin(phase * 1.21)), -dog.y);
-    pup.rotation.y = Math.PI - dog.direction * mirror;
-    friends.pose(clock, phase, stride, fp, area !== "street");
   }
   const followCamera = walkCamera.pivot();
   function camera(dt) {
@@ -14410,6 +15557,7 @@ function explore(root, canvas, gl, wet, point = null) {
       }
     }
     markers();
+    if (area === "home") scout?.show(walkGoal, active, assist.running || stride > 0.16, fp, clock);
     updatePocket?.(area === "street" && !excursion ? null : walkGoal, active);
     if (assist.running && hint.hidden) {
       assist.set(false);
@@ -14466,6 +15614,7 @@ function explore(root, canvas, gl, wet, point = null) {
   const urgent = () => !second && g.turn >= 2;
   function enter(next) {
     dismiss();
+    scout?.stop();
     controlsOff();
     const previous = area;
     if (previous === "street" && (next === "school" || next === "library") && trip)
@@ -14884,6 +16033,8 @@ function explore(root, canvas, gl, wet, point = null) {
     }
     if (m.key === "mat" && g.registered) return assemble();
     if (!bag.includes(m.key) || g.kit.includes(m.key)) return;
+    const newTeam = !notebook.adventures().earned.includes("buddy");
+    const withHaru = scout?.collect(m);
     g.kit.push(m.key);
     tone(968, 0.15);
     refreshRoom();
@@ -14895,7 +16046,8 @@ function explore(root, canvas, gl, wet, point = null) {
       );
     }
     say(packed() ? m.key + " bag" : m.key);
-    message(packed() ? "３つそろった！　玄関へ向かおう" : m.name + "をバッグに入れたよ", 1700);
+    message(packed() ? "３つそろった！　玄関へ向かおう" :
+      withHaru && newTeam ? "「ハルと名コンビ」バッジ獲得！" : withHaru ? "ハルと発見！　" + m.name + "をバッグに入れたよ" : m.name + "をバッグに入れたよ", 1700);
   }
   // Stay in the gym for the final group shot. The results screen opens
   // only when the player chooses to review the journey.
@@ -20691,6 +21843,8 @@ const notebook = (() => {
     relay: ["避難所の伝言", "book"],
   };
   const seals = [
+    ["buddy", "ハルと名コンビ", "bag", "自宅でハルにお願いして見つけた持ち物を１つバッグに入れる"],
+    ["trail", "道つなぎ名人", "map", "ハルの道つなぎで６つの町をクリアする"],
     ["roadEye", "道のたんてい", "map", "道路カメラで水にかくれたものを見つけ、水のない坂道を選ぶ"],
     ["lexicon", "川のことば博士", "book", "ことば図鑑で16問すべてに正解する"],
     ["pipe","地下50ｍの探検家","flag","地下調節池の見学を終えて、先生に発見を報告する"],
@@ -20732,6 +21886,7 @@ const notebook = (() => {
   let persistent = true;
   const empty = () => ({
     saved: {},
+    paws: pawPaths.clean(),
     earned: [],
     best: 0,
     experiments: [],
@@ -20890,6 +22045,7 @@ const notebook = (() => {
         data.routes[name] = points;
     }
     data.experiments = [0, 1, 2].filter((i) => Array.isArray(v.experiments) && v.experiments.includes(i));
+    data.paws = pawPaths.clean(v.paws);
     data.outfit = int(v.outfit, 0, raincoats.length - 1);
     data.prepared = [0, 1, 2].filter((i) => Array.isArray(v.prepared) && v.prepared.includes(i));
     data.studies = ["gauge", "relief", "schedule"].filter(
@@ -21152,6 +22308,7 @@ const notebook = (() => {
     ${!hasTrip ? '<p class="bookIntro">冒険の途中で記録すると、ここから続きを遊べるよ。</p>' : ""}
     ${!hasTrip ? primary("story","避難をはじめる","play") : ""}
     ${album.card(data)}
+    ${pawLink()}
     ${wordQuest.entry()}
     ${others ? '<details class="sideTrips"><summary>ほかの冒険の記録</summary><div>'+others+'</div></details>' : ""}
     </section>
@@ -21230,6 +22387,7 @@ const notebook = (() => {
         s[1],
         `<div class="bigSeal ${data.earned.includes(id) ? "earned" : ""}">${tile(s[2], 82)}<b>${data.earned.includes(id) ? "獲得済み" : "まだ見つけていないよ"}</b></div>
          <p>${s[3]}と、バッジが手に入るよ。</p>
+         ${id === "trail" && !walking ? pawLink() : ""}
          ${id === "roadEye" && !walking ? primary("roadRound1", "道を見くらべる　練習２問", "camera") : ""}
          ${primary("backBook", "手帳に戻る", "return")}`,
         false,
@@ -21381,6 +22539,12 @@ const notebook = (() => {
       data.tokyo = cleanTokyo(v);
       if (data.tokyo.passed.length === 4) earn("tokyo");
       if (data.tokyo.compared.length === 3) earn("duo");
+      store();
+    },
+    paws: () => pawPaths.clean(data.paws),
+    setPaws(value) {
+      data.paws = pawPaths.clean(value);
+      if (data.paws.best.every(Boolean)) earn("trail");
       store();
     },
     works: () => rainWorks.clean(data.works),
@@ -39082,6 +40246,7 @@ function openSheet(heading, body, voice = true) {
 }
 function dismiss() {
   if (!layer.open) return;
+  pawGame.release();
   wordQuest.release();
   tokyoUI?.release();
   tokyoUI = null;
@@ -39688,6 +40853,7 @@ function finish(ok, name, reason) {
         ${missed ? `<p class="note">安全確保に成功！ 次の訓練では、安全なうちに${dataName()}グラフとカメラでも変化を調べよう。</p>` : ""}
         ${next ? primary("next", "家族で避難する　台風編へ") : complete ? primary("tokyoExplore", "東京の川を調べる") : primary("retry", "このステージに再挑戦")}
         ${secondary("title", "タイトルに戻る")}
+        ${ok && g.story ? pawLink() : ""}
       </section>
       ${complete ? realQuest() : ""}
       <section class="review"><div class="row"><h2>行動のふりかえり</h2>${voiceButton("log")}</div>
@@ -39783,6 +40949,7 @@ document.addEventListener("click", (e) => {
     return tokyoWall.closeup();
   }
   if (key === "tunnelIntro") return tunnelQuest.intro();
+  if (key === "pawPlay") return pawGame.open();
   if (key === "stages") return stageShelf();
   if (key === "roadRound1" || key === "roadRound2") return startRoadPractice(Number(key.at(-1)));
   if (key === "roadStory") {
@@ -39896,6 +41063,7 @@ if (location.hash === "#studio") bcNews.home();
 if (location.hash === "#tokyo") tokyoDesk.open();
 if (location.hash === "#walk") startWalk();
 if (location.hash === "#quest") initStage(1, true);
+if (location.hash === "#paws") pawGame.open();
 if (location.hash === "#roads") startRoadPractice(1);
 if (location.hash === "#night") initStage(2, true, true);
 if (location.hash === "#camp") campIntro();
