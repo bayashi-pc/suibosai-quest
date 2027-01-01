@@ -22186,7 +22186,7 @@ const hkTrip = (() => {
     ["kit", "ハルの持ち物をそろえる", "キャリーのそばに行って、犬のハルの持ち出し品を用意しよう。", "hpKit"],
     ["tv", "テレビで雨と川を確認", "まだ危険が迫る前。家のテレビで訓練用の観測地図を見てみよう。", "hpTv"],
     ["door", "玄関で道を確認", "みんな一緒に、今のうちに出発しよう。", "hpDoor"],
-    ["corner", "商店街の角へ", "案内板を見て、家族で決めた行き先へ歩いて曲がろう。", "hpRoad"],
+    ["corner", "商店街から坂へ", "約束した行き先の看板を探して、工事中のさくを避けよう。", "hpRoad"],
     ["gate", "高台へ歩く", "選んだ坂を上り、家族そろって避難先の中に入ろう。", "hpHill"],
     ["desk", "到着を知らせる", "一緒に来た家族とハルのことを伝えよう。", "hpDesk"],
     ["bed", "ハルの居場所へ", "案内された場所でキャリーを置こう。", "hpPlace"],
@@ -22406,6 +22406,7 @@ const hkTrip = (() => {
         ...defaults(),
         step: s.step,
         route: int(s.route, 1),
+        lane:[0,1].includes(s.lane)?s.lane:null,
         early: s.early !== false,
         pet: int(s.pet),
         seen: int(s.seen, 7),
@@ -22480,7 +22481,7 @@ const aqTrip = (() => {
     "案内された階段へ",
     "階段で１階まで上がる",
     "２階まで上がる",
-    "集合場所に着いたら",
+    "集合場所を探そう",
     "無事を伝える",
   ];
   const cues = ["aqDesk", "aqBoard", "aqFollow", "aqB", "aqUp", "aqUpper", "aqHall", "aqMessage"];
@@ -22491,8 +22492,7 @@ const aqTrip = (() => {
   const reminder = (s) =>
     s.step === 3 ? (s.route ? "aqEast" : "aqWest") : s.step === 2 ? "aqAlarm aqClosed" : cues[s.step];
   const cue = (s) => (s.tour ? exhibitCues[s.exhibit] : s.route && s.step === 3 ? "aqC" : cues[s.step]);
-  const deciding = (s) => s.step === 3 && !s.corridor && !s.helped;
-  const signsOnly = (s) => deciding(s) || (s.solo && s.step === 3 && !s.helped);
+  const signsOnly = (s) => !s.tour && s.step >= 3 && s.step <= 6;
   const area = (s) => (s.step < 4 ? "mall" : s.step < 6 ? "stairs" : "hall");
   const roomName = (s) =>
     s.tour
@@ -22555,7 +22555,7 @@ const aqTrip = (() => {
         : stair
           ? [-4.97, 4.97, -8.42, 8.42]
           : [-13.77, 13.77, -9.71, 9.71];
-    const spawn = mall ? [0, -13.61, -0.064] : stair ? [-2.365, -6.997, 0] : [-0.916, -7.416, 0.25];
+    const spawn = mall ? [0, -13.61, -0.064] : stair ? [-2.365, -6.997, 0] : [-0.916, -7.416, s.tour?.25:0];
     const add = (...a) => blocks.push(box(...a));
     if (mall) {
       for (const sign of [-1, 1]) {
@@ -22588,6 +22588,7 @@ const aqTrip = (() => {
         add(-6.116, 3.238, 4.947, 1.617);
       }
       add(0, -0.13, 3.28, 2.874);
+      if(!s.tour)add(0,-1.63,3.49,.185);
       for (const sign of [-1, 1]) {
         add(sign * 11.62, 3.412, 1.72, 8.7);
         add(sign * 8.355, -5.875, 5.707, 1.86);
@@ -22653,6 +22654,7 @@ const aqTrip = (() => {
       const s = {
         ...defaults(v.route === 1 ? 1 : 0, v.solo === true),
         step: v.step,
+        lane:[0,1].includes(v.lane)?v.lane:null,
         helped: v.helped === true,
         corridor: v.corridor === true,
         observed: v.observed === true,
@@ -22713,7 +22715,6 @@ const aqTrip = (() => {
     dirs,
     titles,
     signsOnly,
-    deciding,
     area,
     roomName,
     objective,
@@ -28575,6 +28576,15 @@ function hkTown(k, plan, record) {
       const y = 2.643 + j * 7.751;
       lightPole(s * 20.53, y, grade(y) + 0.073, s);
     }
+    // Repeat the colour and name at the foot of each hill, in sight
+    // of a player crossing the shopping street in portrait orientation.
+    const board = k.make(k.group(g, s * 13.28, 1.36, 0.22));
+    board.b(0, 0, 0, 0.145, 0.145, 2.35, "navy");
+    board.b(0, 0, 1.33, 2.77, 0.17, 0.89, "paper");
+    board.sign(0, -0.094, 1.778, 2.68, 0.806,
+      s < 0 ? "↖ 小学校" : "さくら坂 ↗", s < 0 ? "026792" : "ae3a2e", "paper");
+    board.glow(0, 0, 2.31, 0.342, 0.31, 0.092, "ffdf8b");
+    board.flush();
     lightPole(3.541 * s, -17.218, 0.148, s);
     lightPole(s * 11.675, -5.826, 0.135, s);
   }
@@ -29323,6 +29333,7 @@ const hkAtlas = (() => {
       cy = flat ? h * 0.474 : h / 2;
     const X = (x) => cx + x * scale,
       Y = (y) => cy - y * scale;
+    if(flat)plan.unproject=(u,v)=>({x:(w*u-cx)/scale,y:(cy-h*v)/scale});
     const u = full ? Math.min(w, h) / 525 : Math.min(w, h) / 267;
     function rect(x, y, dx, dy, color, r = 0) {
       ctx.fillStyle = color;
@@ -29488,13 +29499,18 @@ const hkAtlas = (() => {
         dot(x, y, 8, "#f08428");
       }
     }
+    if (plan.obstacle) {
+      const a=plan.obstacle;
+      rect(a.x,a.y,a.w,a.d,"#ce4525");
+      rect(a.x,a.y,.38,a.d*.8,"#fff6cd");
+    }
     if (p && goal && route.length) {
       const path = [[p.x, p.y], ...route.map((t) => [t.x, t.y])];
       line(path, "#7d582f", full ? 6.9 : 7.7);
       line(path, "#ffc321", full ? 4.5 : 4.8, [6.4, 6]);
     }
     for (const t of goal && !targets.includes(goal) ? [...targets, goal] : targets) {
-      const active = t.key === goal?.key;
+      const active = t.key === goal?.key && !(p && !route.length && (town || s?.step===8));
       if (active && flat) dot(t.x, t.y, 19 + 2 * Math.cos(opts.time * 3), "#f5a2216b");
       dot(t.x, t.y, active ? 12 : 6, active ? "#553716" : "#ffffff");
       dot(t.x, t.y, active ? 9 : 4, active ? "#ffca32" : "#537780");
@@ -29537,6 +29553,212 @@ const hkAtlas = (() => {
     ctx.restore();
   }
   return { paint };
+})();
+
+;
+"use strict";
+
+// Movement and scenery for the two walks that use hkWalk. The visible
+// obstruction, collision and maps all share the same metre coordinates.
+const episodeRoute = (() => {
+  const previous = new Map();
+  function layout(s, aqua) {
+    if (s.lane !== 0 && s.lane !== 1)
+      s.lane = previous.has(aqua) ? 1 - previous.get(aqua) : Math.floor(Math.random() * 2);
+    previous.set(aqua, s.lane);
+  }
+  function setup(plan, s) {
+    const mall = plan.room === "mall";
+    if (!plan.town && !mall) return;
+    const dir = s.route ? 1 : -1;
+    function box(lane) {
+      const x = dir * (mall ? 12.2 : 9.48);
+      const y = mall ? (lane ? 9.99 : 5.99) : lane ? -0.77 : -4.04;
+      const w = mall ? 2.46 : 1.64,
+        d = mall ? 3.58 : 3.01;
+      return {
+        x,
+        y,
+        w,
+        d,
+        lane,
+        mall,
+        touches: (a, b, r = 0.43) => Math.abs(x - a) < w / 2 + r && Math.abs(y - b) < d / 2 + r,
+      };
+    }
+    let block = box(s.lane);
+    // Keep old save positions clear, including the seam between variants.
+    if (block.touches(s.x, s.y)) {
+      block = box(1 - s.lane);
+      s.lane = block.lane;
+      if (block.touches(s.x, s.y)) s.x = block.x - dir * (block.w / 2 + 0.69);
+    }
+    previous.set(mall, s.lane);
+    plan.obstacle = block;
+    const legal = plan.legal;
+    plan.legal = (x, y, r = 0.43) => legal(x, y, r) && !block.touches(x, y, r);
+  }
+  function scenery(k, plan) {
+    if (!plan.obstacle) return;
+    const { x, y, w, d, mall } = plan.obstacle;
+    const v = k.make(k.group()),
+      { b, glow, sign } = v;
+    const navy = "19354a",
+      white = "fff9e1";
+    function cone(x, y) {
+      b(x, y, 0.105, 0.498, 0.502, 0.084, navy);
+      for (let j = 0; j < 8; j++)
+        b(
+          x,
+          y,
+          0.19 + 0.103 * j,
+          0.403 - j * 0.042,
+          0.403 - j * 0.042,
+          0.103,
+          [3, 4].includes(j) ? white : "f56422",
+        );
+      glow(x, y, 1.017, 0.123, 0.123, 0.05, "ffc552");
+    }
+    if (!mall) {
+      // A section of the shopping street is under repair. The low road
+      // remains closed and the uphill pavement stays dry.
+      b(x, y, 0.094, 1.43, d - 0.08, 0.077, "544f55");
+      for (let j = -3; j <= 3; j++)
+        b(x, y + j * 0.364, 0.172, 1.37, 0.342, 0.041, j % 2 ? "84736a" : "7b6b63");
+      for (const t of [-1, 1]) {
+        cone(x, y + t * 1.23);
+        const ax = x + t * 0.59;
+        for (const i of [-1, 1]) {
+          b(ax, y + i * 0.916, 0.116, 0.428, 0.369, 0.116, navy);
+          b(ax, y + i * 0.916, 0.23, 0.123, 0.12, 1.121, "f7893a");
+          b(ax, y + i * 0.916, 1.354, 0.165, 0.166, 0.095, navy);
+          glow(ax, y + i * 0.916, 1.45, 0.16, 0.161, 0.13, "ffbd52");
+        }
+        for (let i = -4; i <= 4; i++)
+          for (const z of [0.472, 1.045])
+            b(ax, y + i * 0.279, z, 0.105, 0.278, 0.247, i % 2 ? "ff6a31" : white);
+      }
+      b(x, y, 1.19, 0.144, 1.75, 0.68, navy);
+      for (const a of [-1, 1])
+        sign(x + 0.078 * a, y, 1.53, 1.69, 0.613, "工事中", "a73d1e", white, (a * Math.PI) / 2);
+      b(x, y - 0.97, 0.43, 1.06, 0.075, 0.49, navy);
+      sign(x, y - 1.014, 0.684, 1.015, 0.43, "工事中", "a73d1e");
+    } else {
+      // A cordoned-off patch of wet tiles. Reflective stripes stay visible
+      // in low graphics mode, even without the animated mall lights.
+      for (let j = -5; j <= 5; j++) {
+        const span = 1.96 - 0.051 * j * j;
+        b(x + 0.053 * (j % 3), y + j * 0.297, 0.082, span, 0.302, 0.026, "4799bc");
+        if (j % 2 === 0) glow(x + 0.164 * (j % 3), y + j * 0.297, 0.11, 0.43, 0.038, 0.014, "a3f6fc");
+      }
+      for (const t of [-1, 1]) {
+        for (const i of [-1, 1]) cone(x + i * 1.003, y + t * 1.427);
+        for (let j = -5; j <= 5; j++)
+          b(x + t * 1.003, y + j * 0.254, 0.795, 0.079, 0.25, 0.134, j % 2 ? "ffcf37" : navy);
+      }
+      for (const t of [-1, 1]) {
+        const ay = y + t * 0.522;
+        b(x, ay, 0.121, 1.38, 0.137, 1.154, "ffc933");
+        b(x, ay, 0.2, 1.21, 0.151, 0.132, navy);
+        sign(x, ay + t * 0.081, 0.833, 1.304, 0.68, "足元注意", "934423", white, t > 0 ? Math.PI : 0);
+      }
+      b(x, y, 1.27, 1.38, 1.18, 0.087, "ffdc58");
+    }
+    v.flush();
+  }
+  // Stage progress is inferred from actual position, never the direction
+  // button or a selection in the guidebook.
+  function section(s, plan, p, prior, auto, aqua) {
+    if (aqua) return aqTrip.signsOnly(s) ? ["mall", "stairs", "turn", "hall"][s.step - 3] : "";
+    if (plan.town) {
+      if (s.step === 5 && p.y > (prior ? -6.15 : auto ? -4.735 : -5.68)) return "street";
+      if (s.step === 6 && p.y < 0.87) return "street";
+    }
+    if (s.step === 8 && hkTrip.distance(p, plan.goal(8)) >= 1.28) return "pet";
+    return "";
+  }
+  function clue(zone, s, p, plan) {
+    if (!zone) return;
+    const far = Math.abs(p.x);
+    const title = {
+      street: s.route ? "おばさんの家（さくら坂）へ" : "風の丘小学校へ",
+      pet: s.route ? "ハルのラグを探そう" : "ハルと動物スペースへ",
+      mall: "係員「" + aqTrip.names[s.route] + "へ」",
+      stairs: "連絡ビルの階段",
+      turn: p.x > 0 && p.y < 4.65 ? "２階への階段" : "１階　踊り場",
+      hall: "２階　集合場所を探そう",
+    }[zone];
+    const gap = plan.obstacle;
+    let note = "床をタップ・スティック・矢印キー";
+    if (zone === "street")
+      note =
+        far < 5
+          ? "看板を見て、道をタップして進もう"
+          : far < 12
+            ? "工事中の場所を避けよう"
+            : "上り坂を見つけよう";
+    if (zone === "mall" && far > 7.7) note = far < 15 ? "ぬれた床に気をつけよう" : "入口の印を見比べよう";
+    if (zone === "turn")
+      note =
+        p.x < 0.8 ? "出口と階段の表示を見よう" : p.y < 4.65 ? "もうすぐ２階だよ" : "次の段をタップして進もう";
+    if (zone === "stairs") note = "段をタップ・スティック・矢印キー";
+    if (zone === "pet") note = s.route ? "ソファとラグを見比べよう" : "受付と部屋の表示を見比べよう";
+    if (s.solo) note = "案内板モード";
+    const description = gap
+      ? (gap.mall ? "ぬれた床" : "工事区間") + "は通路の" + (gap.lane ? "北側" : "南側")
+      : "";
+    return { title, note, description };
+  }
+  function tap(ray, plan, p, s, flatPoint) {
+    const stair = plan.room === "stairs";
+    let hit = flatPoint;
+    let best = Infinity;
+    function plane(z, k, lo, hi, left, right, flight = 0) {
+      const { origin: o, direction: v } = ray;
+      const den = v.y + k * v.z;
+      if (den > -0.002) return;
+      const t = (z - k * o.z - o.y) / den;
+      if (t < 0 || t >= best) return;
+      const x = o.x + t * v.x,
+        y = -o.z - t * v.z;
+      if (x < left || x > right || y < lo || y > hi) return;
+      hit = { x, y, flight };
+      best = t;
+    }
+    if (!flatPoint) {
+      const [x0, x1, y0, y1] = plan.bounds;
+      if (stair) {
+        const h = aqTrip.rise,
+          end = aqTrip.run / 2,
+          k = h / aqTrip.run;
+        plane(h + 0.073, 0, end, y1, x0, x1);
+        for (const side of [-1, 1]) {
+          const x = side * 2.6;
+          if (p.y < end && side * p.x < 0) continue;
+          plane((1 + 0.5 * side) * h + 0.12, -side * k, -end, end, x - 2.4, x + 2.4, side);
+          plane((1 + side) * h + 0.073, 0, y0, -end, x - 2.4, x + 2.4, side);
+        }
+      } else if (plan.town) {
+        plane(0.08, 0, y0, 1, x0, x1);
+        for (const dir of [-1, 1]) plane(-0.1, 0.18, 1, 19, dir * 17 - 3.2, dir * 17 + 3.2);
+      } else plane(0.078, 0, y0, y1, x0, x1);
+    }
+    if (!hit) return null;
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    let { x, y } = hit;
+    if (stair) {
+      const side = Math.sign(x) || 1;
+      if (y > 4.63) y = clamp(y, 5.63, 7.42);
+      else {
+        x = side * clamp(Math.abs(x), 1.37, 3.68);
+        if (p.y > 4.63 && p.x * side < 0.93) y = 6.34;
+        else if (hit.flight || flatPoint) y = p.y > 4.63 ? -6.402 : side > 0 ? -6.402 : 6.37;
+      }
+    }
+    if (Math.hypot(p.x - x, p.y - y) > 26) return null;
+    return { x, y };
+  }
+  return { layout, setup, scenery, section, clue, tap };
 })();
 
 ;
@@ -29793,23 +30015,67 @@ function hkWalk(root, s, events) {
   const atlas = chapter?.paint || hkAtlas.paint;
   let lastLight = -1,
     drawClock = 0;
-  let corner = false;
-  const guideHidden = () => corner || !!chapter?.signsOnly(s);
-  function checkCorner() {
-    if (chapter) return;
-    const next = plan.town && s.step === 5 &&
-      (p.y > (corner ? -6.1 : auto ? -4.69 : -5.65));
-    if (corner === next) return;
-    corner = next;
-    root.classList.toggle("hkCorner", corner);
-    if (corner) {
-      auto = focus = false;
-      ui.corner.innerHTML = "<strong>" + (s.route ? "おばさんの家（さくら坂）" : "風の丘小学校") +
-        "へ</strong><small>看板を見て、歩いて曲がろう</small>";
+  const aqua = root.classList.contains("aqView");
+  const storyWalk = (!chapter || aqua) && !s.tour;
+  if (storyWalk) episodeRoute.layout(s,aqua);
+  let corner = "", lastClue="", walkMark=null, blockedFor=0;
+  function cancelTap(){
+    floorTarget=null;
+    blockedFor=0;
+    if(walkMark)walkMark.visible=false;
+  }
+  function checkCorner(){
+    if(!storyWalk)return;
+    const zone=episodeRoute.section(s,plan,p,corner,auto,aqua);
+    const changed=corner!==zone;
+    corner=zone;
+    if(zone){
+      const {title,note,description}=episodeRoute.clue(zone,s,p,plan);
+      const token=title+note+description;
+      if(lastClue!==token){
+        ui.corner.innerHTML="<strong>"+title+"</strong><small>"+note+"</small>";
+        ui.corner.setAttribute("aria-label",[title,note,description].filter(Boolean).join("。"));
+        lastClue=token;
+      }
     }
-    if (marker) marker.visible = !corner;
+    if(!changed)return;
+    root.classList.toggle("hkCorner",!!zone);
+    if(zone)root.dataset.junction=zone;
+    else delete root.dataset.junction;
+    auto=focus=false;
+    arrivalYaw=null;
+    if(marker)marker.visible=!corner;
+    if(!zone)cancelTap();
     updatePath();
     controls();
+  }
+  function tapGround(event){
+    cancelTap();
+    const r=pan.getBoundingClientRect();
+    const u=(event.clientX-r.left)/r.width, v=(event.clientY-r.top)/r.height;
+    let ray=null,coord=null;
+    if(flat){
+      if(!plan.unproject)return;
+      coord=plan.unproject(u,v);
+    }else{
+      const cast=new T.Raycaster();
+      cast.setFromCamera({x:u*2-1,y:1-v*2},camera);
+      ray=cast.ray;
+    }
+    floorTarget=episodeRoute.tap(ray,plan,p,s,coord);
+    if(!floorTarget || !walkMark)return;
+    const {x,y}=floorTarget;
+    walkMark.position.set(x,plan.height(x,y)+.115,-y);
+    walkMark.visible=true;
+  }
+  function reached(){
+    if(!storyWalk)return false;
+    if(plan.town && s.step===6 && near)return true;
+    if(!aqua)return false;
+    if(s.step===3)return p.y>=9.31 && p.y<12.03 && Math.abs(p.x-goal.x)<2.35;
+    if(s.step===4)return p.y>5.49;
+    if(s.step===5)return p.x>1 && p.y< -5.85;
+    return s.step===6 && p.y>2.01 && Math.abs(p.x-5.57)<2.33;
   }
   const T = window.THREE,
     canvas = root.querySelector("canvas.hkSurface");
@@ -29894,7 +30160,7 @@ function hkWalk(root, s, events) {
     scale = 1,
     perf = 0,
     draws = 0,
-    targetX = null,
+    floorTarget = null,
     aux = null;
   function size() {
     width = root.clientWidth || innerWidth;
@@ -29988,7 +30254,7 @@ function hkWalk(root, s, events) {
     const mat = new T.Object3D();
     let i = 0,
       from = p;
-    if (!near && !guideHidden())
+    if (!near && !corner)
       for (const end of route) {
         const d = hkTrip.distance(from, end);
         for (let k = 0.277; k < d - 0.28 && i < 170; k += 0.716) {
@@ -30021,6 +30287,8 @@ function hkWalk(root, s, events) {
     release();
     near = false;
     plan = chapter ? chapter.plan(s) : hkTrip.plan(hkTrip.area(s), s.route);
+    if(storyWalk)episodeRoute.setup(plan,s);
+    walkMark=null;
     lastLight = -1;
     const [x, y, yaw] = plan.spawn,
       restore = resume && plan.legal(s.x, s.y);
@@ -30045,6 +30313,13 @@ function hkWalk(root, s, events) {
         : plan.town
           ? hkTown(k, plan, s, renderer)
           : hkRoom(k, plan, s, renderer);
+      if(storyWalk){
+        episodeRoute.scenery(k,plan);
+        walkMark=new T.Mesh(new T.RingGeometry(.23,.32,20),new T.MeshBasicMaterial({color:0xf4fdff,side:T.DoubleSide}));
+        walkMark.rotation.x=-Math.PI/2;
+        walkMark.visible=false;
+        scene.add(walkMark);
+      }
       actors = chapter ? chapter.actors(k, plan, s) : hkCast(k, plan, s);
       const data = markerKit(k);
       marker = data.dest;
@@ -30079,18 +30354,18 @@ function hkWalk(root, s, events) {
     root.dataset.step = s.step;
     checkCorner();
     root.classList.toggle("hkSignsOnly", !!chapter?.signsOnly(s));
-    if (marker) marker.visible = !corner && (!guideHidden() || near);
+    if (marker) marker.visible = !corner;
     root.classList.toggle("hkDetour", s.detour >= 0);
     root.classList.toggle("hkClose", near);
     root.classList.toggle("hkFirst", fp);
     ui.pin.querySelector("b").textContent = goal.name;
     updatePath();
     lastRadar = -1;
-    if (!initial) focus = walkCamera.autoTurn && !guideHidden();
+    if (!initial) focus = walkCamera.autoTurn && !corner;
     controls();
   }
   function controls() {
-    const label = near ? "調べる" : auto ? "立ち止まる" : guideHidden() ? "ヒントを見る" : "案内で歩く";
+    const label = near ? "調べる" : auto ? "立ち止まる" : "案内で歩く";
     const key = near ? "調べる" : auto ? "止まる" : "歩く";
     const val = key + near + auto + goal.key + label;
     if (ui.go.dataset.ui !== val) {
@@ -30119,7 +30394,7 @@ function hkWalk(root, s, events) {
   function stopWalk() {
     zero();
     auto = false;
-    targetX = null;
+    cancelTap();
     aux = null;
     if (goal) controls();
   }
@@ -30129,7 +30404,7 @@ function hkWalk(root, s, events) {
   }
   function go() {
     if (layer.open || dim) return;
-    if (corner) return events.action();
+    if (corner) return;
     if (near) {
       halt();
       events.action();
@@ -30139,17 +30414,14 @@ function hkWalk(root, s, events) {
       stopWalk();
       return;
     }
-    if (guideHidden()) {
-      events.open("hint");
-      return;
-    }
     zero();
     updatePath();
     auto = !!route.length;
     controls();
   }
   function turn() {
-    if (layer.open || dim || (guideHidden() && !root.classList.contains("hkCorner"))) return;
+    if (layer.open || dim) return;
+    cancelTap();
     focus = true;
   }
   function change() {
@@ -30162,7 +30434,7 @@ function hkWalk(root, s, events) {
   }
   function reset() {
     halt();
-    const [x, y, yaw] = plan.spawn;
+    const [x, y, yaw] = aqua && !s.tour && s.step === 5 ? [-2.365, 6.36, 0] : plan.spawn;
     p.x = x;
     p.y = y;
     p.face = p.yaw = yaw;
@@ -30180,23 +30452,28 @@ function hkWalk(root, s, events) {
       y = p.y;
     if (plan.legal(x + dx, y)) p.x += dx;
     if (plan.legal(p.x, y + dy)) p.y += dy;
-    if (plan.town && s.step === 5) {
-      const side = s.route ? 1 : -1;
-      if (p.y > -1.12 && dy > 0 && Math.abs(p.x) < 3.14) {
-        p.y = -1.12;
+    if (plan.town && (s.step===5 || s.step===6)) {
+      const side=s.route ? 1 : -1;
+      if (p.y> -1.12 && dy>0 && Math.abs(p.x)<3.14){
+        p.y=-1.12;
+        cancelTap();
         events.tip("前は通行止め。左右の看板を見よう。");
       }
-      if (p.x * side < -3.84) {
-        p.x = -3.84 * side;
-        events.tip("こっちは" + hkTrip.names[1 - s.route] + "の方だ。約束した行き先を確かめよう。");
+      if (p.x*side< -4 && dx*side<0){
+        p.x=-4*side;
+        cancelTap();
+        events.tip("こっちは"+hkTrip.names[1-s.route]+"の方だ。約束した行き先を確かめよう。");
       }
-      if (p.x * side > 3.84) events.bend();
+      if (s.step===5 && p.x*side>13.91 && p.y>1.2) events.bend();
     }
-    if (plan.town && s.step === 6) {
-      const sign = s.route ? 1 : -1;
-      if (sign * p.x < -6.71) {
-        p.x = -6.71 * sign;
-        events.tip(s.route ? "さくら坂は東側。赤い看板へ進もう。" : "あじさい坂は西側。青い看板へ進もう。");
+    if (corner && Math.hypot(p.x-x,p.y-y)<.48*Math.hypot(dx,dy)){
+      if(plan.obstacle?.touches(p.x+dx,p.y+dy,.434)){
+        cancelTap();
+        events.tip(plan.town?"工事のさくがあるよ。道の反対側を見よう。":"ここは床がぬれているよ。コーンをよけよう。");
+      }else if(plan.room==="stairs" && s.step===5 && dy>0 && p.y>7.67){
+        events.tip("１階の外へは出られないよ。上り階段を探そう。");
+      }else if(plan.room==="hall" && p.x< -3.18 && p.y>1.63){
+        events.tip("ここは休けい席。集合場所の看板を探そう。");
       }
     }
     const d = Math.hypot(p.x - x, p.y - y);
@@ -30239,22 +30516,36 @@ function hkWalk(root, s, events) {
     const power = Math.hypot(dx, dy),
       first = route[0] || goal,
       dir = Math.atan2(first.x - p.x, first.y - p.y);
-    if (focus && root.classList.contains("hkCorner")) {
-      p.yaw = walkCamera.rotate(p.yaw, 0, dt, true);
-      if (Math.cos(p.yaw) > 0.9992) focus = false;
-    } else if (((auto && walkCamera.autoTurn) || focus) && !guideHidden()) {
+    if (focus && corner) {
+      const heading=corner==="turn"&&p.x>.84 ? Math.PI:0;
+      p.yaw = walkCamera.rotate(p.yaw, heading, dt, true);
+      if(Math.cos(p.yaw-heading)>.9998){p.yaw=heading;focus=false;}
+    } else if (((auto && walkCamera.autoTurn) || focus) && !corner) {
       p.yaw = walkCamera.rotate(p.yaw, dir, dt, focus);
       if (focus && Math.cos(dir - p.yaw) > 0.9992) focus = false;
     }
-    const speed = plan.speed ?? (plan.town ? 3.361 : 3.671);
+    const speed = corner ? (plan.room==="stairs"?3.84:4.38) : (plan.speed ?? (plan.town ? 3.361 : 3.671));
     let d = 0;
     if (power > 0.12) {
       auto = false;
       focus = false;
+      cancelTap();
       controls();
       const yaw = flat ? 0 : p.yaw,
         v = (dt * speed) / Math.max(1, power);
       d = move((dx * Math.cos(yaw) + dy * Math.sin(yaw)) * v, (-dx * Math.sin(yaw) + dy * Math.cos(yaw)) * v);
+    } else if (corner && floorTarget) {
+      const dist = hkTrip.distance(p,floorTarget);
+      if(dist<.074)cancelTap();
+      else{
+        const scale=Math.min(1,dt*speed/dist);
+        d=move((floorTarget.x-p.x)*scale,(floorTarget.y-p.y)*scale);
+        blockedFor=d<.001 ? blockedFor+dt:0;
+        if(blockedFor>.135){
+          cancelTap();
+          events.tip("通れる床を見つけて、向きを変えよう。");
+        }
+      }
     } else if (auto && route.length) {
       const gap = hkTrip.distance(p, first);
       if (gap < 0.061) {
@@ -30271,7 +30562,7 @@ function hkWalk(root, s, events) {
     const close = !corner && hkTrip.distance(p, goal) < (auto ? 0.804 : 1.325) && hkTrip.clear(plan, p, goal);
     if (close !== near) {
       near = close;
-      if (marker) marker.visible = !corner && (!guideHidden() || near);
+      if (marker) marker.visible = !corner;
       if (close) {
         if (auto && walkCamera.autoTurn && chapter?.arrivalYaw && !flat && !reduced.matches) arrivalYaw = chapter.arrivalYaw(s, p);
         auto = false;
@@ -30323,7 +30614,22 @@ function hkWalk(root, s, events) {
             ? 5.283
             : 5.438;
     const distance = reach * Math.cos(p.pitch);
-    const center = followCamera(p, plan, dt, fp);
+    const center = {...followCamera(p, plan, dt, fp)};
+    // Give a wide view of the walking surface. Do not turn the camera
+    // when crossing a signpost or a landing.
+    if(!fp && storyWalk && (plan.town || plan.room==="mall" || plan.room==="stairs" || plan.room==="hall" || plan.room==="school" || plan.room==="aunt")){
+      const stair=plan.room==="stairs",hall=plan.room==="hall";
+      const wide=clamp((1.22-camera.aspect)/.73,0,1);
+      const dist=(stair?6.68:6.16)+wide*1.98;
+      const tilt=(p.pitch-(plan.pitch??(plan.town?.215:.461)))*5;
+      const high=(stair?7.96:plan.town?5.96:6.19)+wide*1.98+tilt;
+      const shift=stair?clamp((center.y-2)/3.62,0,1)*clamp(center.x*.77,-2.46,2.46):hall?clamp(center.x*.17,-.96,.96)*wide:0;
+      const ahead=plan.town||plan.room==="mall" ? Math.sign(center.x)*clamp((Math.abs(center.x)-4)*.28,0,.75)*wide : 0;
+      const x=center.x-shift+ahead, y=center.y;
+      camera.position.set(x-Math.sin(look)*dist,center.z+high,-y+Math.cos(look)*dist);
+      const aim=stair?.07:1.34;
+      camera.lookAt(x+Math.sin(look)*aim,center.z+1.02,-y-Math.cos(look)*aim);
+    }else{
     const v = fp ? 1.59 : inside ? 1.21 : 1.301;
     camera.position.set(
       center.x - Math.sin(look) * distance,
@@ -30336,7 +30642,8 @@ function hkWalk(root, s, events) {
       center.z + v + (fp ? -lead * Math.sin(p.pitch) : 0),
       -center.y - Math.cos(look) * lead,
     );
-    if (plan.rig) {
+    }
+    if (plan.rig && !(storyWalk && plan.room==="stairs")) {
       center.yaw = look;
       plan.rig(camera, center, fp, narrow, dt);
     }
@@ -30356,7 +30663,7 @@ function hkWalk(root, s, events) {
   }
   function pin() {
     let visible = false;
-    if (!near && camera && !guideHidden()) {
+    if (!near && camera && !corner) {
       const z =
         plan.height(goal.x, goal.y) + goal.z + (reduced.matches ? 0 : Math.sin(elapsed * 2.219) * 0.083);
       markerPoint.set(goal.x, z, -goal.y).project(camera);
@@ -30370,15 +30677,16 @@ function hkWalk(root, s, events) {
       }
     }
     ui.pin.hidden = !visible;
-    if (root.classList.contains("hkCorner")) {
-      if (ui.hint.textContent !== "正面") {
-        ui.face.setAttribute("aria-label","看板の方を向く");
-        ui.hint.textContent = "正面";
-        ui.arrow.style.transform = "";
+    if (corner) {
+      const text=corner==="turn"&&p.x>.84&&Math.cos(p.yaw)>0?"振り向く":"正面";
+      if (ui.hint.textContent !== text) {
+        ui.face.setAttribute("aria-label",text);
+        ui.hint.textContent=text;
+        ui.arrow.style.transform=text==="正面"?"":"rotate(180deg)";
       }
       return;
     }
-    if (ui.hint.textContent === "正面") ui.face.setAttribute("aria-label","行き先に向く");
+    if (ui.hint.textContent === "正面"||ui.hint.textContent==="振り向く") ui.face.setAttribute("aria-label","行き先に向く");
     const a = route[0] || goal;
     const d = hkTrip.distance(p, a) + route.slice(1).reduce((n, t, i) => n + hkTrip.distance(route[i], t), 0);
     const angle = Math.atan2(a.x - p.x, a.y - p.y) - (flat ? 0 : p.yaw);
@@ -30399,7 +30707,7 @@ function hkWalk(root, s, events) {
   }
   function frame(now) {
     if (stopped) return;
-    const moving = auto || focus || stickId != null || swipe || keys.size || stride > 0.035;
+    const moving = floorTarget || auto || focus || stickId != null || swipe || keys.size || stride > 0.035;
     const minTime = hkQuality.eco ? (moving ? 30 : 54) : moving ? 0 : 28;
     if (now - drawClock < minTime && !layer.open && !dim && !document.hidden) {
       raf = requestAnimationFrame(frame);
@@ -30422,6 +30730,7 @@ function hkWalk(root, s, events) {
     cutting = false;
     elapsed += dt;
     const travel = advance(dt);
+    if(reached()){events.passage();return;}
     if (camera) {
       draw3D(dt, travel);
       // Adjust only the drawing buffer when a device is struggling.
@@ -30452,8 +30761,8 @@ function hkWalk(root, s, events) {
       y = rect.top + rect.height / 2 - event.clientY;
     const range = rect.width * 0.326,
       n = Math.max(range, Math.hypot(x, y));
-    input.dx = x / n;
-    input.dy = y / n;
+    input.dx = Math.abs(x/n)<.055?0:x/n;
+    input.dy = Math.abs(y/n)<.055?0:y/n;
     knob.style.transform = "translate(" + input.dx * range + "px," + -input.dy * range + "px)";
     if (Math.hypot(input.dx, input.dy) > 0.12) {
       auto = false;
@@ -30463,6 +30772,7 @@ function hkWalk(root, s, events) {
   }
   on(stick, "pointerdown", (e) => {
     if (stickId != null) return;
+    cancelTap();
     stickId = e.pointerId;
     stick.setPointerCapture(stickId);
     drive(e);
@@ -30481,6 +30791,7 @@ function hkWalk(root, s, events) {
   const pan = flat ? sim : canvas;
   on(pan, "pointerdown", (e) => {
     if (swipe || layer.open || e.button !== 0) return;
+    cancelTap();
     swipe = pocketWalk.lookDrag(e, -0.00783, 0.00445);
     pan.setPointerCapture(e.pointerId);
     canvas.focus({ preventScroll: true });
@@ -30504,6 +30815,7 @@ function hkWalk(root, s, events) {
     const clicked = !swipe.moved;
     swipe = null;
     if (!clicked) return;
+    if(corner)return tapGround(e);
     if (flat) {
       go();
       return;
@@ -30550,6 +30862,7 @@ function hkWalk(root, s, events) {
       ].includes(code)
     ) {
       e.preventDefault();
+      cancelTap();
       keys.add(code);
       auto = false;
       controls();
@@ -31503,6 +31816,7 @@ const haruQuest = (() => {
       tip,
       action: atSpot,
       arrival,
+      passage: () => advance("hpCheck"),
       bend() {
         s.step = 6;
         root.querySelector(".hkTip").hidden = true;
@@ -31525,7 +31839,7 @@ const haruQuest = (() => {
     update();
     world.save();
     music();
-    if (!fresh) tip("記録した場所から再開しました。");
+    if (!fresh && !root.classList.contains("hkCorner")) tip("記録した場所から再開しました。");
     if (world.flat && !data.flat) tip("この端末では地図で歩きます。操作は右上の「？」へ。");
     cue();
   }
@@ -31534,11 +31848,7 @@ const haruQuest = (() => {
       ? "hpVisit"
       : r.route && r.step === 8
         ? "hpRug"
-        : r.step === 6
-          ? r.route
-            ? "hpRight"
-            : "hpLeft"
-          : jobs[r.step][3];
+        : jobs[r.step][3];
   }
   function cue(extra = "") {
     const line = s.detour >= 0 ? "hpMove" : voice(s);
@@ -31568,10 +31878,10 @@ const haruQuest = (() => {
     el.textContent = s;
     el.hidden = false;
     clearTimeout(tipTimer);
-    tipTimer = setTimeout(() => (el.hidden = true), 3620);
+    tipTimer = setTimeout(() => (el.hidden = true), root.classList.contains("hkCorner") ? 1780 : 3620);
   }
   function arrival() {
-    if (s.step === 6) tip("着いたよ。「調べる」でみんなと中に入ろう。");
+    if (s.step === 8) tip("ここでハルを休ませよう。");
   }
   function schedule(r) {
     const items = [
@@ -31611,7 +31921,7 @@ const haruQuest = (() => {
  <div class="hkLegend"><b>↑ 北</b><span>● 現在地</span><b>◆ 目的地</b><small>訓練用</small></div></div>
  <div class="hkStack"><div class="hkKicker">${period(s)}　／　${status(s)}</div>
  <h3>${s.step + 1}. ${objective(s)}</h3><p>${task[2]}</p>
- ${isPlan ? schedule(s) : `<p class="hkNote">${plan.town ? "高架下の低い道は通行止め。" + roads[s.route] + "を目指そう。" : "黄色い線をたどって「" + goal.name + "」へ。"}地図の上が北だよ。</p>`}
+ ${isPlan ? schedule(s) : `<p class="hkNote">${plan.town ? "高架下の低い道は通行止め。" + roads[s.route] + "を目指そう。" : s.step===8 ? "表示を見て、ハルの場所を探そう。" : "黄色い線をたどって「" + goal.name + "」へ。"}地図の上が北だよ。</p>`}
  ${root.classList.contains("hkCorner") ? next("back", "道に戻る") : next("go", world.snap().near ? "調べる" : "案内で歩く")}
  ${btn("back", "自分で歩く")}</div></div>`,
       false,
@@ -31628,7 +31938,7 @@ const haruQuest = (() => {
  <div class="hkKicker">${period(s)}　・　${objective(s)}</div>
  <div class="hkTwo">${btn("plan", icon("map") + "家族の約束")}${btn("lines", icon("voice") + "会話の記録")}
  ${btn("photo", icon("camera") + "写真を撮る")}${btn("reset", "入口に戻る")}</div>
- <div class="hkNote">左下の丸か矢印・WASDで歩きます。黄色いボタンで自動案内と調べる。目的地は地図でも見られます。<br>${world.flat ? "地図で歩くときは上が北です。" : "ドラッグで周りを見る　Q・Eで左右に向く　Rで進行方向へ　Vで視点切替　"}Mで地図　スペースで操作</div>
+ <div class="hkNote">左下の丸か矢印・WASDで歩きます。${root.classList.contains("hkCorner")?"今は自分で道を選びます。床や道をタップしても歩けます。":"黄色いボタンで自動案内と調べる。目的地は地図でも見られます。"}<br>${world.flat ? "地図で歩くときは上が北です。" : "ドラッグで周りを見る　Q・Eで左右に向く　Rで進行方向へ　Vで視点切替　"}Mで地図　スペースで操作</div>
  <details><summary>音量・字幕・表示</summary>${landscapeSettings()}${world.flat ? "" : hkQuality.button()}${btn("flat", world.flat ? "３Ｄで歩く" : "地図で歩く", "hkWideButton")}</details>
  <div class="hkTwo">${btn("home", "記録してタイトルへ")}${next("back", "続ける")}</div>
  <small>${notebook.persistent ? "歩いた場所を防災手帳に自動で記録します。" : "この環境では、画面を閉じると記録が消えます。"}</small></div>`,
@@ -31923,7 +32233,7 @@ const haruQuest = (() => {
   }
   function atSpot() {
     if (s.detour >= 0) return found();
-    return [choose, when, kit, television, door, crossing, gate, desk, rest, contact][s.step]();
+    return [choose, when, kit, television, door, crossing, () => advance("hpCheck"), desk, rest, contact][s.step]();
   }
   function television() {
     show(
@@ -31985,18 +32295,6 @@ const haruQuest = (() => {
   function moment(el) {
     const canvas = world.picture();
     el.querySelector(".hkPicture").append(canvas);
-  }
-  function gate() {
-    show(
-      "07　" + names[s.route] + "に到着",
-      `<div class="hkSplit">
- <div class="hkPicture"></div><div class="hkStack">${quote("hpCheck")}
- <h3>${s.route ? "おばさんが玄関で待っているよ" : "体育館の入口から受付へ"}</h3>
- <p>お母さん、おばあちゃん、ハルも一緒。まだ雨が続いているから、中に入ろう。</p>
- ${next("inside", s.route ? "家に上がる" : "体育館に入る")}</div></div>`,
-      "hpCheck",
-      moment,
-    );
   }
   function desk() {
     let people = 0;
@@ -32063,7 +32361,6 @@ const haruQuest = (() => {
         "おばあちゃんは避難に時間がかかるよ。危険な場所にいるから、安全な今のうちに動こう。",
       );
     if (key === "depart") return advance("hpGo");
-    if (key === "inside") return advance();
     if (key === "register") return advance();
     if (key === "loose")
       return reply(null, "ハルも周りの人も安心して過ごせるように、決められた場所とお世話のルールを守ろう。");
@@ -32259,6 +32556,7 @@ const aqAtlas = (() => {
       sy = flat ? p.y : (y0 + y1) * 0.5;
     const X = (x) => Math.round((x - sx) * zoom + w / 2),
       Y = (y) => Math.round((sy - y) * zoom + h * (flat ? 0.548 : 0.53));
+    if(flat)plan.unproject=(u,v)=>({x:sx+(w*u-w/2)/zoom,y:sy+(h*.548-h*v)/zoom});
     const t = flat ? Math.max(14, Math.min(w, h) * 0.027) : mini ? 27 : Math.min(h * 0.0465, w * 0.031);
     const ink = "#113653",
       dark = "#0b233d",
@@ -32374,6 +32672,11 @@ const aqAtlas = (() => {
           mini ? 0.93 : 1.02,
           mini ? -1 : j,
         );
+      }
+      if(plan.obstacle){
+        const a=plan.obstacle;
+        rect(a.x,a.y,a.w,a.d,"#dc6322");
+        rect(a.x,a.y,a.w*.79,a.d*.74,"#439ddc");
       }
       const alert = s.step >= 2;
       label(
@@ -32680,7 +32983,9 @@ function aqStrip(make, x, y, w, d, tint, vertical = false) {
     }
 }
 function aqRoof(k, stage, x, y, w, d, h, color = "194158") {
-  const m = k.make(k.group(stage.base, x, y));
+  const roof=k.group(stage.base,x,y),m=k.make(roof);
+  // In the overhead view the camera may be above a suspended ceiling.
+  stage.motion.push((t,p,cam)=>{roof.visible=cam.position.y<h-.42;});
   const { b, glow } = m;
   b(0, 0, h + 0.246, w + 0.146, d + 0.143, 0.131, color);
   for (let a = -w / 2 + 0.311; a < w / 2; a += 1.53) b(a, 0, h + 0.107, 0.115, d, 0.186, "528396");
@@ -33194,6 +33499,10 @@ function aqMall(k, plan, s, renderer, sun) {
       signs.sign(0, 0.079, 4.08, 4.781, 0.886, aqSign(3, "魚の広場", "↑"), "navy", "paper", Math.PI, 384);
       signs.glow(0, 0, 3.501, 4.891, 0.142, 0.09, color);
       signs.flush(false);
+      // Hide the backs of the hanging boards when looking along the street.
+      stage.motion.push((t, p, camera) => {
+        if (Math.abs(camera.position.x - sx) < 1.55) signs.g.visible = false;
+      });
       for (const v of [-1, 1]) {
         b(sx, 8 + v * 3.6, 0.06, 0.739, 0.481, 0.022, color);
       }
@@ -33344,7 +33653,9 @@ function aqStairs(k, plan, s, renderer, sun) {
       up = side > 0;
     const low = up ? rise : 0,
       high = low + rise;
-    const m = unit(x, -1.983, 4.953, 13.455, high + 1.419, 0, low - 0.491);
+    // Treads are already centred at y=0 in aqTrip.tread and the tap planes.
+    // Keep the top and bottom edges flush with both landings.
+    const m = unit(x, 0, 4.953, 17.726, high + 1.419, 0, low - 0.491);
     flights.push(m);
     const { b, glow } = m;
     for (let i = 0; i < count; i++) {
@@ -33389,7 +33700,7 @@ function aqStairs(k, plan, s, renderer, sun) {
       rise + 2.16,
       3.303,
       1.247,
-      aqSign(id, "２階へ", side < 0 ? "→" : "←"),
+      aqSign(id, "２階へ", side < 0 ? "→" : "↓"),
       "navy",
       "paper",
       (-side * Math.PI) / 2,
@@ -33397,10 +33708,11 @@ function aqStairs(k, plan, s, renderer, sun) {
     wall.flush(false);
   }
   motion.push((t, p, cam) => {
+    if(p.y>3.68)divider.g.visible=false;
     for (let i = 0; i < 2; i++) {
       const own = i === 0 ? p.x < 0 : p.x >= 0,
         opposite = i === 0 ? cam.position.x > 0 : cam.position.x < 0;
-      flights[i].g.visible = own || opposite || -cam.position.z > 5.402;
+      flights[i].g.visible = p.y>4.04 || own || opposite || -cam.position.z > 5.402;
     }
   });
   all.b(0, 6.903, rise - 0.536, 10.43, 4.5, 0.58, "92a6b9");
@@ -33423,15 +33735,21 @@ function aqStairs(k, plan, s, renderer, sun) {
   far.sign(
     0,
     -0.294,
-    rise + 2.014,
-    6.52,
-    1.627,
-    aqSign(id, "１階　踊り場", "→", "折り返して、２階の見晴らしホールへ"),
+    rise + 2.521,
+    6.25,
+    1.205,
+    aqSign(id, "１階　踊り場", "→", "折り返して２階へ"),
     "navy",
     "paper",
     0,
     704,
   );
+  for(const side of [-1,1]){
+    const x=side*2.13;
+    far.b(x,-.261,rise+.11,3.17,.15,1.53,side<0?"4b5e72":accent);
+    far.sign(x,-.347,rise+1.03,3.035,.751,side<0?"外への出口　閉鎖中":"２階　集合場所 →",side<0?"a63931":"126769","paper");
+    if(side<0)for(let i=-5;i<=5;i++)far.b(x+i*.278,-.347,rise+.25,.273,.06,.194,i%2?"ffdd60":"273047");
+  }
   far.sign(-2.522, -0.303, rise * 2 + 1.877, 4.69, 1.041, aqSign(id, aqTrip.names[id]), "navy", "paper");
   for (let i = 0; i < 2; i++) {
     const x = i ? -2.516 : 2.516,
@@ -33563,6 +33881,15 @@ function aqHall(k, plan, s, renderer, sun) {
   if (!s.tour) {
     const rain = hkRain(k, rainLayer, 1205);
     motion.push((t) => rain(t, { x: 0, y: 21.35, z: 1 }));
+    // The hall directory is visible from the stairs, before either desk is in view.
+    const directory=unit(0,-1.63,3.49,.185,2.89);
+    for (const side of [-1,1]) {
+      directory.b(side*1.47,0,.134,.092,.106,2.56,"navy");
+      const x=side*.846;
+      directory.b(x,0,1.928,1.684,.116,.79,"paper");
+      directory.sign(x,-.066,2.326,1.622,.716,side<0?"← 休けい席":"集合場所 →",side<0?"58567e":"137255","paper");
+    }
+    directory.flush(false);
     // Reception desk and roll call.
     const point = unit(5.611, 5.09, 5.255, 1.559, 4.394);
     point.desk(0, 0, 0.065, 5.09, 1.431, 0.912);
@@ -35217,15 +35544,13 @@ const aquaQuest = (() => {
         return;
       }
       if (s.step !== 3) return;
-      if (aqTrip.deciding(s) && p.y > 4.65 && p.y < 10.9 && (s.route ? p.x > 8.26 : p.x < -2.86)) {
+      if (!s.corridor && p.y > 4.65 && p.y < 10.9 && (s.route ? p.x > 8.26 : p.x < -2.86)) {
         s.corridor = true;
         lastDoor = "";
         clearTimeout(tipTimer);
         root.querySelector(".hkTip").hidden = true;
-        world.refresh(true, true);
         world.save();
         update();
-        if (!s.solo) tip("目印を見つけたね。そのまま進もう！");
         return;
       }
       let k = "";
@@ -35247,7 +35572,7 @@ const aquaQuest = (() => {
     },
     audio: (plan, s) => walkingAudio(!s.tour && plan.room !== "mall", !s.tour),
   };
-  const { names, letters, symbols, dirs, titles, objective, roomName, cue, reminder, signsOnly } = aqTrip;
+  const { names, letters, dirs, titles, objective, roomName, cue, reminder, signsOnly } = aqTrip;
   const fish = (size = 32) =>
     `<svg width="${size}" height="${size}" viewBox="0 0 36 36" aria-hidden="true"><path fill="#0d5167" d="M3 13h5V9h7V6h6v5h4v4h3v-4h6v16h-6v-4h-4v4h-6v4H9v-5H5v-4H1v-6h2z"/><path fill="#51e4d6" d="M5 14h10v10H7v-3H4v-5h1zm13 0h4v3h3v4h-3v3h-4zm10 3h3v6h-3z"/><path fill="#fff198" d="M14 11h4v15h-4zm-6 4h4v4H8z"/><path fill="#2693b0" d="M4 5h4v4H4zm5-4h3v3H9z"/></svg>`;
   function launch(small = false) {
@@ -35408,8 +35733,8 @@ const aquaQuest = (() => {
           ),
         kicker("しずくモール　／　訓練コース") +
           `<div class="hkTwo">${[0, 1].map((i) => btn("select" + i, badge(i) + letters[i] + "階段", "aqOpt", 'aria-pressed="' + (i === route) + '"')).join("")}</div>
- <div class="hkStack">${btn("normal", "案内つき　・　曲がった先から道案内", "aqOpt", 'aria-pressed="true"')}${btn("solo", "案内板モード　・　階段を自分で探す", "aqOpt", 'aria-pressed="false"')}</div>` +
-          `<small>どちらも係員の案内を聞いて自分で曲がります。案内板モードでは曲がったあとも自分で階段を探します。</small>` +
+ <div class="hkStack">${btn("normal", "手がかりつき　・　足元のヒントあり", "aqOpt", 'aria-pressed="true"')}${btn("solo", "案内板モード　・　景色を頼りに進む", "aqOpt", 'aria-pressed="false"')}</div>` +
+          `<small>係員の案内を聞いたら、床や階段をタップして集合場所まで歩こう。案内板モードは画面下のヒントが減ります。</small>` +
           (s ? note("新しく始めると、途中の記録を上書きします。避難を終えた記録は残ります。") : "") +
           next("enter", s ? "上書きして始める" : "この設定で始める") +
           btn("intro", "戻る", "hkLink"),
@@ -35453,6 +35778,7 @@ const aquaQuest = (() => {
       },
       tip,
       action: atSpot,
+      passage: () => advance(),
       arrival() {
         if (s.step === 0) tip("到着！　右下の「調べる」を押そう。");
       },
@@ -35473,7 +35799,7 @@ const aquaQuest = (() => {
     update();
     world.save();
     music();
-    if (!fresh && !visit) tip("記録した場所から再開しました。");
+    if (!fresh && !visit && !signsOnly(s)) tip("記録した場所から再開しました。");
     if (world.flat && !data.flat) tip("この端末では地図で歩きます。右上の「？」に操作方法があります。");
     say((visit ? "aqMuseum " : "") + cue(s));
   }
@@ -35485,7 +35811,7 @@ const aquaQuest = (() => {
     clearTimeout(tipTimer);
     tipTimer = setTimeout(() => {
       el.hidden = true;
-    }, 3380);
+    }, root.classList.contains("hkCorner") ? 1780 : 3380);
   }
   function update() {
     const { step } = s;
@@ -35501,17 +35827,14 @@ const aquaQuest = (() => {
           .join("")}</span></span>${icon("next", 18)}`;
       return;
     }
-    const choosing = aqTrip.deciding(s);
-    root.classList.toggle("hkCorner", choosing);
-    if (choosing) root.querySelector(".hkCornerHint").innerHTML =
-      "<strong>係員「" + names[s.route] + "へ」</strong><small>印を見て、歩いて曲がろう</small>";
+    const choosing = s.step===3 && !s.corridor;
     const signs = signsOnly(s),
       sub = root.querySelector(".hkFinds");
     sub.hidden = step < 2 || step > 5;
     sub.innerHTML =
       step === 2
         ? icon("voice", 17) + "放送を聞き直す"
-        : badge(s.route) + (signs && !choosing ? "案内板モード" : letters[s.route] + "階段") + "　係員の声";
+        : badge(s.route) + (signs && !choosing && s.solo ? "案内板モード" : letters[s.route] + "階段") + "　係員の声";
     root.querySelector(".hkNav").innerHTML =
       `<span class="hkCount">${fish(23)}<b>${step + 1}<small>/8</small></b></span><span class="hkNow"><small>訓練　·　${roomName(s)}</small><strong>${objective(s)}</strong><span class="hkSteps">${titles.map((_, j) => `<i class="${j <= step ? "on" : ""}"></i>`).join("")}</span></span>${icon("next", 18)}`;
   }
@@ -35520,7 +35843,8 @@ const aquaQuest = (() => {
     clearTimeout(tipTimer);
     root.querySelector(".hkTip").hidden = true;
     s.step++;
-    world.changeRoom();
+    if(s.step===5)world.refresh(true,true);
+    else world.changeRoom();
     const pos = world.snap();
     aqTrip.trace(s, pos.plan, pos.p);
     save();
@@ -35549,14 +35873,14 @@ const aquaQuest = (() => {
       "館内案内図　" + roomName(s),
       split(
         atlas("現在地と" + goal.name) +
-          `<div class="aqLegend"><b>▲ 現在地</b><span>北が上</span>${signsOnly(s) ? "案内板モード" : "<b>● 目印</b>"}</div>`,
+          `<div class="aqLegend"><b>▲ 現在地</b><span>北が上</span>${signsOnly(s) ? (s.solo ? "案内板モード" : "自分で歩く") : "<b>● 目印</b>"}</div>`,
         kicker("しずくモール　・　訓練用") +
           `<h3>${s.step + 1}. ${objective(s)}</h3>` +
           note(hints(s)) +
           (planMode
             ? `<ol class="aqPlan">${titles.map((t, i) => `<li class="${i === s.step ? "isHere" : ""}">${i < s.step ? "✓" : i + 1}　${t}</li>`).join("")}</ol>`
             : "") +
-          (aqTrip.deciding(s) ? "" : next("go", near ? "調べる" : signsOnly(s) ? "ヒントを見る" : "案内で歩く")) +
+          (signsOnly(s) ? "" : next("go", near ? "調べる" : "案内で歩く")) +
           btn("back", "自分で歩く"),
       ),
       false,
@@ -35571,7 +35895,7 @@ const aquaQuest = (() => {
       "冒険をひと休み",
       `<div class="hkStack">${kicker(roomName(s) + "　／　" + objective(s))}
  <div class="hkTwo">${btn("plan", icon("map", 22) + (s.tour ? "展示を選ぶ" : "案内図と予定"))}${btn("lines", icon("voice", 22) + "会話の記録")}${btn("photo", icon("camera", 22) + "写真を撮る")}${btn("reset", "この階の入口へ")}</div>
- ${note("左下の丸か矢印・WASDで歩きます。黄色いボタンで案内や調べる操作。" + (world.flat ? "地図の上が北です。" : "ドラッグで見回す　Q・Eで向きを変える　Vで目線　") + "Mで地図　スペースで操作")}
+ ${note("左下の丸か矢印・WASDで歩きます。" + (signsOnly(s)?"今は床や階段をタップして進めます。":"黄色いボタンで案内や調べる操作。") + (world.flat ? "地図の上が北です。" : "ドラッグで見回す　Q・Eで向きを変える　Vで目線　") + "Mで地図　スペースで操作")}
  <details><summary>音量・字幕・画質と歩き方</summary>${landscapeSettings()}${world.flat ? "" : hkQuality.button()}${btn("flat", world.flat ? "３Ｄで歩く" : "地図で歩く", "hkWideButton")}</details>
  <div class="hkTwo">${s.tour ? btn("exitGallery", "見学を終える") : btn("home", "記録してタイトルへ")}${next("back", "続ける")}</div>
  <small>${s.tour ? "発見を防災手帳に記録します。避難の途中記録は残ります。" : notebook.persistent ? "防災手帳に自動で記録します。" : "この環境では、閉じると記録が消えます。"}</small></div>`,
@@ -35617,21 +35941,6 @@ const aquaQuest = (() => {
       },
     );
   }
-  function hint() {
-    const id = s.route ? "aqEast" : "aqWest";
-    show(
-      "階段の目印",
-      split(
-        photo("guard" + s.route, names[s.route] + "　／　" + dirs[s.route] + "側"),
-        quote(id) +
-          note("中央のＡ階段は閉鎖中。店の看板にもある「" + symbols[s.route] + "」のマークを探そう。") +
-          next("back", "もう少し自分で探す") +
-          btn("helper", "黄色い道をつけて歩く"),
-      ),
-      id,
-    );
-  }
-
   function desk(reply = "") {
     const located = reply === "here",
       q = world.snap();
@@ -35678,20 +35987,6 @@ const aquaQuest = (() => {
       feedback || "aqAlarm aqWhat",
     );
   }
-  function storyPhoto(name, sub, caption, who, go, copy = "", alt = "") {
-    const list = who.split(" ");
-    show(
-      caption,
-      split(
-        photo(name, sub) + (alt || ""),
-        kicker("親子の避難　・　" + (s.step + 1) + " / 8") +
-          list.map(quote).join("") +
-          copy +
-          next("advance", go),
-      ),
-      who,
-    );
-  }
   function contact(choice = "") {
     const ready = choice === "ready";
     show(
@@ -35720,26 +36015,10 @@ const aquaQuest = (() => {
       case 2:
         return advance();
       case 3:
-        return storyPhoto(
-          "gate" + s.route,
-          names[s.route] + "　／　連絡ビルへ",
-          names[s.route] + "に到着",
-          "aqSteps aqAccess",
-          "階段を上がる",
-        );
       case 4:
-        return show("１階の踊り場", situations.landing(s.route), "aqLanding aqStay", null, "hkTight");
       case 5:
-        return show("２階　見晴らしホール", situations.hall(), "aqDoor aqHall", null, "hkTight");
       case 6:
-        return storyPhoto(
-          "family",
-          "集合場所　／　２人とも無事",
-          "集合場所に到着",
-          "aqMessage",
-          "家族の席で連絡する",
-          note("ミナトとお母さん、２人とも一緒に到着。安全が確認されるまで、係員の指示に従います。"),
-        );
+        return;
       case 7:
         return contact();
     }
@@ -35764,7 +36043,7 @@ const aquaQuest = (() => {
       fresh ? "避難完了！" : "しずくモール　避難の記録",
       split(
         photo("family", "２人とも無事　・　連絡ビルの２階") +
-          `<div class="aqRibbon">${badge(i)}<div><b>${names[i]}から避難</b><small>${r.solo && !r.helped ? "案内板だけで発見" : "案内つきで到着"}　／　${r.observed ? "雨の変化を発見" : "地上をモニターで確認"}</small></div></div>` +
+          `<div class="aqRibbon">${badge(i)}<div><b>${names[i]}から避難</b><small>${r.solo && !r.helped ? "案内板だけで発見" : "手がかりを見て到着"}　／　${r.observed ? "雨の変化を発見" : "地上をモニターで確認"}</small></div></div>` +
           `<div class="hkTwo">${btn("replay", "歩いた道を見る")}${btn("card", "記録カード")}</div>`,
         kicker("ミナトとお母さん　／　避難のあとで") +
           `<h3>２人で避難できたね</h3>` +
@@ -35842,19 +36121,9 @@ const aquaQuest = (() => {
       dismiss();
       return tip(hkQuality.eco ? "軽量モードにしました" : "標準画質にしました");
     }
-    if ((key === "hint" || key === "helper") && aqTrip.deciding(s)) return tip(hints(s));
-    if (key === "hint") return hint();
-    if (key === "helper") {
-      s.helped = true;
-      dismiss();
-      world.refresh();
-      update();
-      save();
-      return world.go();
-    }
     if (key.startsWith("listen-")) return listen(key.slice(7));
     if (key.startsWith("here")) return desk(key === "here0" ? "here" : "retry");
-    if (key === "advance") return advance();
+    if (key === "advance" && s.step<3) return advance();
     if (key === "warning") return warning();
     if (key === "wait" || key === "umbrella") return warning(key);
     if (key === "leave") return advance("aqNow");
@@ -41642,28 +41911,6 @@ const situations = (() => {
       '<small class="lookCaption">練習です。実際には送信されません。</small>',
     );
   }
-  function landing(route) {
-    const up = option("hk:advance", "<b>階段を上る</b><small>２階のホールへ</small>");
-    const out = option("", "<b>外に出る</b><small>１階の出口へ</small>", "外は大雨だよ。係員が案内した階を確かめよう。");
-    return task(
-      "landing",
-      photo("aqlift"+route, "連絡ビルの１階の踊り場", "１階　"+(route?"太陽のＣ階段":"月のＢ階段")),
-      line("係員","外に出ずに、そのまま階段を上がってください。安全を確認した２階のホールへご案内します。"),
-      "折り返しだ。どちらへ進む？",
-      route ? out + up : up + out,
-    );
-  }
-  function hall() {
-    return task(
-      "hall",
-      line("係員","奥の集合場所で、一緒に来た人と無事を確かめてください。"),
-      "",
-      "集合場所はどっち？",
-      '<img src="'+art("hallSigns")+'" alt="左のベンチには休けい席、右の奥には集合場所の看板">' +
-      option("", "<span>左のベンチ</span>","ここは休けい席。ひし形の看板を探そう。") +
-      option("hk:advance", "<span>右の奥</span>"),
-    );
-  }
   function riverStamp(i, found, cue) {
     const { rivers, colors, lights } = tnTrip;
     const reading = ["かんだがわ", "ぜんぷくじがわ", "みょうしょうじがわ"][i];
@@ -41688,7 +41935,7 @@ const situations = (() => {
       "手前の台と同じ印を押そう", record,
       '<small class="lookCaption"><ruby>'+rivers[i]+'<rt>'+reading+'</rt></ruby>の展示。印の形や順番、位置はゲーム用です。</small>');
   }
-  return { wire, advise, riverStamp, library, party, report, landing, hall };
+  return { wire, advise, riverStamp, library, party, report };
 })();
 
 ;

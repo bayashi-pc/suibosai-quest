@@ -12837,6 +12837,12 @@ dialog.hkDialog.hkWide {
 }
 
 /* The signpost is part of the street. Steering stays active through the turn. */
+@media (min-height: 521px) {
+  .walkView.hkView.hkCorner .spoken {
+    bottom: calc(128px + env(safe-area-inset-bottom)) !important;
+    pointer-events: none;
+  }
+}
 .hkCorner .hkGo, .hkCornerHint { display:none; }
 .hkCorner .hkCornerHint {
   display:grid;
