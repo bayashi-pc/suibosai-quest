@@ -9175,6 +9175,8 @@ function makeAtlas(root, exterior, wet) {
     campus: "校舎",
     pack: "持ち出し袋",
     workshop: "まちづくり工房",
+    survey: "東京の川",
+    glossary: "ことば図鑑",
     lab: "雨の実験室",
     house: "夜の自宅",
   };
@@ -9209,7 +9211,7 @@ function makeAtlas(root, exterior, wet) {
       streetButton.setAttribute("aria-pressed", String(city));
       localButton.textContent = nightMode
         ? "自宅の階段"
-        : area === "pack" ? "持ち物の棚" : roomTitle[area] + (area === "street" ? "の地図" : "の中");
+        : area === "pack" ? "持ち物の棚" : area === "survey" ? "観測デッキ" : roomTitle[area] + (area === "street" ? "の地図" : "の中");
       summary.textContent = street ? "街の地図" : nightMode ? "階段" : roomTitle[area];
       const parts = [],
         buttons = [];
@@ -9288,7 +9290,11 @@ function makeAtlas(root, exterior, wet) {
       } else {
         rect(0, 0, site.W * 2, site.D * 2, "#f8d8a7", "#fff8e2", 7, 5);
         for (let y = -site.D + 0.5; y < site.D; y += 0.5) rect(0, y, site.W * 2, 0.017, "#e8bd8a");
-        if (area === "workshop") {
+        if (riverPark.has(area)) {
+          rect(0,0,site.W*2,site.D*2,"#2199c4");
+          rect(0,0,area==="survey"?6.72:5.02,site.D*2,"#e6c28d");
+          for(const m of site.targets) if(m.prop) rect(m.prop.x,m.y,1.98,1.94,"#1b5772","#97daea",2,4);
+        } else if (area === "workshop") {
           rect(0,0,site.W*2,site.D*2,"#547184");
         } else if (area === "pack") {
           rect(0, 0, 2.34, 12.36, "#7cbeba");
@@ -9328,7 +9334,7 @@ function makeAtlas(root, exterior, wet) {
           rect(0, 3.77, 2.35, 1.71, "#d65d46", "#ffeaa1", 2);
           rect(0, 4.86, 2.13, 0.19, "#8c5031");
         }
-        for (const [l, r, b, t] of site.obstacles) {
+        if (!riverPark.has(area)) for (const [l, r, b, t] of site.obstacles) {
           const x = (l + r) / 2,
             y = (b + t) / 2;
           rect(
@@ -9396,8 +9402,8 @@ function makeAtlas(root, exterior, wet) {
         if (detail) {
           const below = (m.key === "exit" && area === "school") || (m.key === "campus" && area === "studio");
           textAt(
-            area === "pack" || (area==="workshop" && m.x) ? x + Math.sign(m.x)*90 : Math.max(60, Math.min(420, x)),
-            area === "pack" || (area==="workshop" && m.x) ? y + 6 : below ? y + 45 : y - (selectable ? 40 : 26),
+            area === "pack" || riverPark.has(area) || (area==="workshop" && m.x) ? x + Math.sign(m.x)*90 : Math.max(60, Math.min(420, x)),
+            area === "pack" || riverPark.has(area) || (area==="workshop" && m.x) ? y + 6 : below ? y + 45 : y - (selectable ? 40 : 26),
             (isFound ? "✓ " : "") + (site.relay && m.index!==undefined ? "紙 "+(m.slot+1) : m.name),
             site.relay ? 16 : 17,
           );
@@ -9416,6 +9422,8 @@ function makeAtlas(root, exterior, wet) {
             : atWork
               ? area === "street" ? "青い矢印が現在地。看板と足あとを探そう" :
                 site.relay ? "奥の掲示と手前の家族の希望を見比べよう" :
+                area === "survey" ? "横に並んだ２つの記録を見比べよう" :
+                area === "glossary" ? "奥の模型と手前の名前をペアにしよう" :
                 area === "workshop" ? "左右の通りで工事をして、奥の検査台へ" :
                 area === "pack" ? "左右の棚に注目。取った品にはチェックが付くよ" :
                 area === "lab" ? "手前は雨のスイッチ、模型の前は記録台だよ" :
@@ -15682,7 +15690,7 @@ function walkHelp() {
     ${secondary("tokyoExplore", "東京の観測所を調べる")}
     ${secondary("takePhoto", "今の景色を撮影　P")}
     <h3>${tile("walk", 28)}${walking.manualRoute ? "自分で道を探す" : "ワンタッチで歩く"}</h3>
-    ${walking.area === "house" ? "<p>階段は通りたい側を押してみよう。踊り場では横にも歩けるよ。視点を戻すには「正面を見る」か R キー。向きを変えても足は動かないよ。</p>" : walking.relay || (!walking.wet && ["street","campus","pack","lab","workshop"].includes(walking.area)) ? "<p>床や道を押すと、その方向へ歩くよ。スティックか矢印キーでも動けるよ。道をふさぐものがあったら横を回ろう。</p>" : ["studio","center"].includes(walking.area) ? "<p>床を押すとその方向へ歩くよ。スティックと矢印キーも使えるよ。机の前では下のボタンかスペースキーで調べよう。</p>" : walking.manualRoute ? "<p>景色を見て、歩きたい道をタップしよう。スティックや矢印キーでも歩けるよ。通れないときは、その場で向きを変えよう。分かれ道を抜けると案内が戻るよ。</p>" : `<p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。${walking?.area === "street" && g?.crossing ? "分かれ道や校門では案内が止まるよ。スティックや矢印キーで進むか、歩きたい道を直接押そう。正面を見るには R キーだよ。" : ""}</p>`}
+    ${walking.area === "house" ? "<p>階段は通りたい側を押してみよう。踊り場では横にも歩けるよ。視点を戻すには「正面を見る」か R キー。向きを変えても足は動かないよ。</p>" : walking.relay || (!walking.wet && ["street","campus","pack","lab","workshop","survey","glossary"].includes(walking.area)) ? "<p>床や道を押すと、その方向へ歩くよ。スティックか矢印キーでも動けるよ。道をふさぐものがあったら横を回ろう。</p>" : ["studio","center"].includes(walking.area) ? "<p>床を押すとその方向へ歩くよ。スティックと矢印キーも使えるよ。机の前では下のボタンかスペースキーで調べよう。</p>" : walking.manualRoute ? "<p>景色を見て、歩きたい道をタップしよう。スティックや矢印キーでも歩けるよ。通れないときは、その場で向きを変えよう。分かれ道を抜けると案内が戻るよ。</p>" : `<p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。${walking?.area === "street" && g?.crossing ? "分かれ道や校門では案内が止まるよ。スティックや矢印キーで進むか、歩きたい道を直接押そう。正面を見るには R キーだよ。" : ""}</p>`}
     <details class="helpFold"><summary>キーボード・スマホ・地図の操作</summary>
     <h3>${tile("walk", 28)}パソコン</h3>
     <p>自宅で「ハルにお願い」を押すか、H キーでハルにお手伝いを頼めるよ。WASD または矢印キーで移動。ドラッグや Q・E で見回せるよ。Shift を押しながら移動すると早歩き。V で視点、M で地図、スペースで調べるよ。</p>
@@ -15740,6 +15748,8 @@ function startWalk(wet = false, point = null) {
     if (point?.area === "pack") return openPacking();
     if (point?.area === "lab") return openRainLab();
     if (point?.area === "workshop") return openWorkshop();
+    if (point?.area === "survey") return tokyoDesk.open();
+    if (point?.area === "glossary") return wordQuest.open("title");
     return openSheet(
       "3D表示が使えません",
       `<p>この端末では３Ｄ表示を開始できませんでした。アプリの中で開いているときは、SafariやChromeでも試せます。地図版でも川の映像や避難の判断を体験できます。</p>${point?.area === "studio" ? primary("bcFlat", "机で番組づくりを続ける", "book") : point?.area === "center" ? primary("tokyoCourse", "調査ノートで続ける", "map") : primary("flatMode", "地図版で遊ぶ", "map")}${secondary("close", "戻る")}`,
@@ -16699,7 +16709,7 @@ function explore(root, canvas, gl, wet, point = null) {
       firstFrame=false;
       return;
     }
-    if (!fp && (relay || area === "workshop")) {
+    if (!fp && (relay || area === "workshop" || riverPark.has(area))) {
       // Keep opposite counters in view, even on a tall phone.
       const tall = clampValue((.92-eye.aspect)/.46,0,1);
       const narrow = clampValue(.49/eye.aspect,1,1.28);
@@ -16953,7 +16963,7 @@ function explore(root, canvas, gl, wet, point = null) {
     else if (!wet && (area === "street" || area === "campus"))
       work = routeInput = town.work ??= fieldTrip.create(T, town, exterior, root, p, area, streets, enter, refreshRoom);
     root.classList.toggle("atWork", !!work);
-    root.classList.toggle("twoAisles", !!work && (relay || area === "workshop"));
+    root.classList.toggle("twoAisles", !!work && (relay || area === "workshop" || riverPark.has(area)));
     if (!work) {
       root.querySelector(".workDock .spoken")?.remove();
       needle.textContent = "↑";
@@ -16988,7 +16998,7 @@ function explore(root, canvas, gl, wet, point = null) {
     root.classList.toggle("indoors", inside);
     streets.visible = !inside;
     if (rain) rain.visible = !inside;
-    sky.visible = !inside || next === "home" || next === "school" || next === "workshop";
+    sky.visible = !inside || next === "home" || next === "school" || next === "workshop" || riverPark.has(next);
     scene.background = inside ? new T.Color(0x29415c) : null;
     for (const room of Object.values(rooms)) room.group.visible = false;
     light.intensity = upstairs ? 0.87 : inside ? 1.72 : wet ? 1.47 : 2.18;
@@ -17555,7 +17565,7 @@ function explore(root, canvas, gl, wet, point = null) {
       fit();
       renderer.render(scene, eye);
     }
-    const place = area === "workshop" ? "まちづくり工房" : area === "pack" ? "家族の持ち出し袋" : area === "lab" ? "雨の実験室" : camp
+    const place = area === "survey" ? "東京の川を調べる" : area === "glossary" ? "川のことば図鑑" : area === "workshop" ? "まちづくり工房" : area === "pack" ? "家族の持ち出し袋" : area === "lab" ? "雨の実験室" : camp
       ? g.step >= 3
         ? "みどりの丘"
         : "こもれび河原"
@@ -17717,6 +17727,7 @@ function explore(root, canvas, gl, wet, point = null) {
       refreshRoom();
       drawRadar();
     },
+    openRecord() { work?.openRecord?.(); },
     get practiceHelp() { return work?.help; },
     get returnArea() { return returnPoint?.area; },
     greet() { work?.greet?.(); },
@@ -21029,6 +21040,7 @@ const tokyoCompare = (() => {
   }
   return {
     start,
+    targets,
     reset() {
       memory = null;
     },
@@ -21928,7 +21940,7 @@ const tokyoDesk = (() => {
     return `<button class="tkLaunch" data-act="tokyoExplore">${tile("map", 32)}<span><small>${service}を学ぼう</small><b>東京の川を調べる</b></span>${icon("next", 19)}</button>`;
   }
   function card() {
-    return `<div class="tkReferral">${qrCode()}<div><b>${service}</b><p>家の人と、近くの雨量・水位・カメラを探そう。</p><small>情報センター ${notebook.tokyo().passed.length}/4　比較調査 ${notebook.tokyo().compared.length}/3</small><br>${button("", "地図で練習").replace('data-tk=""', 'data-act="tokyoExplore"')} ${link(official(), "東京都の公式サイトへ")}</div></div>`;
+    return `<div class="tkReferral">${qrCode()}<div><b>${service}</b><p>家の人と、近くの雨量・水位・カメラを探そう。</p><small>情報センター ${notebook.tokyo().passed.length}/4　比較調査 ${notebook.tokyo().compared.length}/3</small><br>${button("", "東京の川を歩いて調べる").replace('data-tk=""', 'data-act="tokyoExplore"')} ${button("", "地図で練習").replace('data-tk=""', 'data-act="tokyoMap"')} ${link(official(), "東京都の公式サイトへ")}</div></div>`;
   }
   let session = { i: init, d: dates[0], time: 105, wide: false };
   function open(tab = "map", opts = {}) {
@@ -23241,6 +23253,8 @@ const notebook = (() => {
     sun: ["街の下見", "walk"],
     pack: ["持ち出し袋", "bag"],
     workshop: ["まちづくり工房","home"],
+    survey: ["東京の川を調べる", "map"],
+    glossary: ["川のことば図鑑", "book"],
     lab: ["雨の実験室", "rain"],
     relay: ["避難所の伝言", "book"],
   };
@@ -23387,6 +23401,8 @@ const notebook = (() => {
       center: ["center"],
       pack: ["pack"],
       workshop: ["workshop"],
+      survey: ["survey"],
+      glossary: ["glossary"],
       lab: ["lab"],
       sun: ["street", "home", "school", "campus"],
     };
@@ -23422,6 +23438,16 @@ const notebook = (() => {
     if (slot === "camp") {
       c.step = int(s.step, 0, 3);
       c.wrong = int(s.wrong, 0, 7);
+    }
+    if (slot === "survey" || slot === "glossary") {
+      const words = slot === "glossary";
+      const size = words ? 16 : 3;
+      c.done = Array.from({length:size},(_,i)=>i).filter(i=>Array.isArray(s.done) && s.done.includes(i));
+      c.layout = int(s.layout,0,words ? 23 : 7);
+      if(words) {
+        c.held = Number.isInteger(s.held) && s.held>=0 && s.held<8 ? s.held : -1;
+        c.chapter = int(s.chapter,0,3);
+      } else c.station = int(s.station,0,5);
     }
     if(slot==="workshop"){
       c.done=[0,1,2].filter(i=>Array.isArray(s.done) && s.done.includes(i));
@@ -23682,6 +23708,8 @@ const notebook = (() => {
       campus: "防災教室",
       pack: "家族の荷造り",
       workshop: "工事と雨の実験",
+      survey: "東京の観測記録",
+      glossary: "模型と言葉の組み合わせ",
       lab: "模型の観測",
       library: "図書館",
       house: s.turning ? "上の階" : "階段のある家",
@@ -23758,14 +23786,14 @@ const notebook = (() => {
     ${!hasTrip ? primary("story","避難をはじめる","play") : ""}
     ${album.card(data)}
     ${pawLink()}
-    ${wordQuest.entry()}
+    ${wordQuest.entry(true)}
     ${others ? '<details class="sideTrips"><summary>ほかの冒険の記録</summary><div>'+others+'</div></details>' : ""}
     </section>
     <section class="notebookSide" data-book-page="learn" hidden>
     ${tokyoDesk.card()}
     ${bcNews.bookLink()}
     <div class="activityShelf">${packCard()}${rainLabCard()}${workshopCard()}${classCard()}${relayCard()}</div>
-    <details class="sideTrips"><summary>机で復習する</summary><div>${secondary("packDesk","持ち物カードで荷造り")}${secondary("labDesk","雨の模型を回して見る")}${secondary("workshopDesk","工房の模型と自由研究")}</div></details>
+    <details class="sideTrips"><summary>机で復習する</summary><div>${secondary("packDesk","持ち物カードで荷造り")}${secondary("labDesk","雨の模型を回して見る")}${secondary("workshopDesk","工房の模型と自由研究")}${secondary("wordDesk","ことばの模型とクイズ")}</div></details>
     </section>
     <section class="notebookSide" data-book-page="seals" hidden>
     <div class="bookHead">${tile("trophy", 37)}<b>あつめたバッジ　${data.earned.length} / ${seals.length}</b></div>
@@ -26683,12 +26711,13 @@ const fieldTrip = (() => {
 // The cursor only chooses a physical destination. Contact is measured from
 // the player's feet, so pointing, sticks and keys all play by the same rules.
 const practiceRoom = (() => {
-  const has = (area) => area === "pack" || area === "lab" || area === "workshop";
+  const has = (area) => area === "pack" || area === "lab" || area === "workshop" || riverPark.has(area);
   const navy = "#173457",
     green = "#067460",
     blue = "#10598d";
   function build(T, scene, kit, area) {
     if (area === "workshop") return avenue.build(T, scene, kit);
+    if (riverPark.has(area)) return riverPark.build(T, scene, kit, area);
     const pack = area === "pack",
       W = pack ? 4.08 : 4.68,
       D = 7.12;
@@ -26805,9 +26834,14 @@ const practiceRoom = (() => {
           ? notebook.experiments()
           : area === "workshop"
             ? notebook.works().done
-            : [];
-    const done = new Set(saved?.done ?? (prior.length === 3 ? [] : prior));
-    if (done.size === 3) done.clear();
+            : area === "survey"
+              ? notebook.tokyo().compared
+              : area === "glossary"
+                ? notebook.words()
+                : [];
+    const size = area === "glossary" ? 16 : 3;
+    const done = new Set(saved?.done ?? prior);
+    if (done.size === size) done.clear();
     let flash = "",
       seconds = 0,
       last = null,
@@ -26821,11 +26855,13 @@ const practiceRoom = (() => {
       notice(
         area === "lab"
           ? "模型の手前が記録台だよ"
-          : area === "pack"
-            ? "通路から棚の品物を見てみよう"
-            : area === "relay"
-              ? "受付の横を通れるよ"
-              : "中央の道から工事の札へ歩こう",
+          : riverPark.has(area)
+            ? "木の道から展示に近づこう"
+            : area === "pack"
+              ? "通路から棚の品物を見てみよう"
+              : area === "relay"
+                ? "受付の横を通れるよ"
+                : "中央の道から工事の札へ歩こう",
       ),
     );
     function sign(x, y, z, w, h, text, bg = navy, flat = true) {
@@ -26848,9 +26884,14 @@ const practiceRoom = (() => {
       if (walking && !finished()) notebook.save();
     };
     const options = { T, town, kit, group, p, targets, sign, done, saved, notice, award, update };
-    const mission = { pack: stockroom, lab: experiment, workshop: avenue.play, relay: playRelay }[area](
-      options,
-    );
+    const mission = {
+      pack: stockroom,
+      lab: experiment,
+      workshop: avenue.play,
+      relay: playRelay,
+      survey: riverPark.survey,
+      glossary: riverPark.glossary,
+    }[area](options);
     const finished = () => (mission.finished ? mission.finished() : done.size === 3);
     function near() {
       const msg = seconds > 0 ? flash : mission.cue();
@@ -26860,8 +26901,12 @@ const practiceRoom = (() => {
     return {
       book: mission.book,
       help: mission.help,
-      greet: () => introCue(root, mission.voice()),
+      greet: () => {
+        const cue = mission.voice();
+        if (cue) introCue(root, cue);
+      },
       list: mission.list,
+      openRecord: mission.openRecord,
       inspect: mission.inspect,
       near,
       sync() {
@@ -27771,6 +27816,831 @@ const avenue = (() => {
     };
   }
   return { build, play };
+})();
+
+;
+"use strict";
+
+// A dry exhibition deck surrounded by a model river. All interactions
+// use the same small stop zones for touch, stick and keyboard movement.
+const riverPark = (() => {
+  const has = (a) => a === "survey" || a === "glossary";
+  const green = "#056651",
+    ink = "#143356",
+    cyan = "#155687",
+    plum = "#703e68",
+    amber = "#854020";
+  const sides = [-1, 1];
+  function build(T, scene, kit, area) {
+    const survey = area === "survey",
+      W = 6.48,
+      D = 7.75,
+      edge = survey ? 3.18 : 2.48;
+    const group = new T.Group(),
+      pieces = [],
+      b = (...a) => pieces.push(a),
+      r = seed(survey ? 375 : 615);
+    scene.add(group);
+    b(0, 0, -1.71, 114, 115, 1.18, "1698bd");
+    b(0, 0, -0.66, 2 * edge, 2 * D, 0.666, "653f3e");
+    for (let j = -17; j <= 17; j++)
+      b(0, j * 0.44, 0.008, edge * 2, 0.425, 0.047, ["d7a36f", "ecbf8f", "dfa973", "ecc18b"][r(4)]);
+    for (const s of sides) {
+      b(s * (edge - 0.055), 0, 0.063, 0.123, D * 2, 0.034, "fff6d0");
+      for (let j = -7; j <= 7; j++) {
+        b(s * (edge + 0.08), j * 1.09, -0.55, 0.16, 0.15, 0.86, "58526a");
+        b(s * (edge + 0.08), j * 1.09, 0.305, 0.21, 0.21, 0.075, "f7c460");
+      }
+      b(s * (edge + 0.08), 0, 0.249, 0.115, D * 2, 0.083, "fff2c8");
+      b(9.59 * s, 0, -0.65, 6, 30, 0.69, "77bd75");
+      b(6.64 * s, 0, -0.51, 0.39, 30, 0.66, "bdc7c1");
+      for (let i = -5; i <= 5; i++) {
+        const x = s * (7.48 + r(10) * 0.1),
+          y = i * 2.41;
+        b(x, y, 0.032, 0.31, 0.37, 1.67, "905b47");
+        for (let j = 0; j < 3; j++)
+          b(
+            x,
+            y,
+            1.29 + j * 0.52,
+            1.96 - 0.39 * j,
+            1.89 - 0.36 * j,
+            0.75,
+            (survey && i % 3 === 0 ? ["cc6683", "f899ab", "ffd6cf"] : ["218568", "50ac5f", "94d451"])[j],
+          );
+      }
+    }
+    // A city bank and a continuous girder bridge behind the observation stations.
+    b(0, 12.72, -0.66, 34, 4.3, 0.8, "80bc6c");
+    for (let j = -6; j <= 6; j++) {
+      const x = j * 2.37,
+        y = 13.03 + r(13) / 10,
+        h = 1.5 + r(45) * 0.086;
+      b(x, y, 0.14, 2.19, 2.46, h, ["efd2ac", "e4fbfa", "ffffe1", "93abbf"][r(4)]);
+      b(x, y, 0.14 + h, 2.27, 2.54, 0.19, "416382");
+      for (let k = 0; k < h - 0.66; k += 0.92)
+        for (let q = -1; q <= 1; q++) b(x + q * 0.61, y - 1.246, 0.42 + k, 0.42, 0.07, 0.39, "347690");
+    }
+    b(0, 9.09, 0.01, 15.4, 1.52, 0.34, survey ? "bc3834" : "196678");
+    b(0, 9.09, 0.35, 15.4, 1.57, 0.065, "5e6976");
+    for (let i = -11; i <= 11; i++) {
+      b(i * 0.67, 8.36, 0.39, 0.073, 0.072, 0.44, "e2ecdf");
+      if (i % 2 === 0) b(i * 0.67, 9.12, 0.419, 0.64, 0.05, 0.026, "f6f3de");
+    }
+    b(0, 8.36, 0.82, 15.33, 0.128, 0.087, "ff9a48");
+    for (const s of sides) b(3.63 * s, 9.09, -0.62, 0.57, 1.3, 0.71, "8c94a0");
+    for (let j = 0; j < 132; j++) {
+      const x = (j % 2 ? -1 : 1) * (edge + 0.2 + r(312) * 0.01);
+      b(
+        x,
+        r(1840) * 0.01 - 9.82,
+        -0.523,
+        0.065 + r(9) * 0.033,
+        0.16 + r(11) * 0.038,
+        0.028,
+        j % 2 ? "96fbef" : "66dced",
+      );
+    }
+    kit.batch(pieces, group);
+    return {
+      W,
+      D,
+      group,
+      targets: [],
+      items: {},
+      obstacles: [
+        [-W, -edge, -D, D],
+        [edge, W, -D, D],
+      ],
+      floor: () => 0.055,
+      height: () => 0,
+      canStand: (x, y, r = 0.36) => Math.abs(x) < edge - r && y > -5.61 + r && y < 5.94 - r,
+      obstructed: () => false,
+      cut() {},
+      animate() {},
+    };
+  }
+  const text = (lines, bg) => (c, w, h) => {
+    c.fillStyle = bg;
+    c.fillRect(0, 0, w, h);
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    for (const [line, pos, size, col] of lines) {
+      c.fillStyle = col || "#fffcea";
+      c.font = "900 " + Math.floor(h * size) + "px Meiryo,sans-serif";
+      c.fillText(line, w * 0.5, h * pos, w * 0.94);
+    }
+  };
+  const plate = (a, b, bg) =>
+    text(
+      [
+        [a, 0.272, 0.382],
+        [b, 0.746, 0.364, "#c9fbff"],
+      ],
+      bg,
+    );
+  function spot(o, x, y, w, d, prop) {
+    const m = { key: "exhibit" + o.targets.length, x, y, dx: w / 2, dy: d / 2, prop, icon: "book" };
+    o.targets.push(m);
+    o.kit.batch([[x, y, 0.063, w + 0.119, d + 0.108, 0.068, "fff1bf"]], o.group, false);
+    m.label = o.sign(x, y, 0.15, w, d, "");
+    return m;
+  }
+  function hitTest(T, targets) {
+    const caster = new T.Raycaster();
+    return (ray) => {
+      caster.ray.copy(ray);
+      const { origin: o, direction: d } = ray;
+      let closest = null,
+        dist = Infinity;
+      if (d.y < -0.02) {
+        const t = (0.15 - o.y) / d.y,
+          x = o.x + t * d.x,
+          y = -o.z - t * d.z;
+        const pad = targets.find((m) => Math.abs(m.x - x) < m.dx + 0.046 && Math.abs(m.y - y) < m.dy + 0.05);
+        if (pad) {
+          closest = pad;
+          dist = t;
+        }
+      }
+      for (const m of targets)
+        if (m.prop) {
+          // Resolve real surfaces. A tall box on a near stand would otherwise
+          // steal touches meant for the model on the far side.
+          const hit = caster.intersectObject(m.prop.stage, true)[0];
+          if (hit && hit.distance < dist) {
+            closest = m;
+            dist = hit.distance;
+          }
+        }
+      return closest;
+    };
+  }
+
+  function survey(o) {
+    const { T, group, kit, targets, done, saved, notice, update, sign } = o;
+    const { find, num, clock, dateName } = tokyoDesk;
+    const book = "東京の観測地図と調査メモ";
+    const help =
+      "横に並んだ記録を比べよう。問いに合う記録の前で止まると調査が進むよ。３列のどこから始めてもいいよ。";
+    const questions = ["10分で水位が上がったのは？", "10分間の雨が多かったのは？", "記録がないのはどっち？"];
+    const layout =
+      saved?.layout ?? (notebook.tokyo().compared.length === 3 ? 1 + Math.floor(Math.random() * 7) : 0);
+    const records = [],
+      models = [];
+    let station = saved?.station ?? 0,
+      elapsed = 0;
+    // Use exactly the archived data, dates and station identities in the map.
+    // Null observations stay missing, including on the animated models.
+    for (const [level, id] of [1, 0, 2].entries()) {
+      const task = tokyoCompare.targets[id],
+        date = tokyoField.dates[task.d],
+        time = task.t;
+      const y = [-2.98, 0.54, 4.06][level];
+      // Both Shibuya Bridge instruments have a gap at 12:40. Compare one
+      // rain gauge at two times so a real zero and a missing value are distinct.
+      const pair = task.pair.map((ref, j) => {
+        const i = find(...(id === 2 ? task.pair[1] : ref)),
+          s = tokyoField.stations[i],
+          day = s.days[date];
+        const at = id === 2 ? time - j : time;
+        return { i, s, at, value: day[at], previous: day[at - 1] };
+      });
+      if (layout & (1 << id)) pair.reverse();
+      const winner =
+        id === 0
+          ? pair.findIndex((a) => a.value != null && a.previous != null && a.value > a.previous)
+          : id === 1
+            ? Number(pair[1].value > pair[0].value)
+            : pair.findIndex((a) => a.value == null);
+      const stamp =
+        dateName(date).slice(5) +
+        "　" +
+        (id === 2 ? "渋谷橋の10分間雨量" : (id === 0 ? clock(time - 1) + " → " : "") + clock(time));
+      const header = sign(0, y + 1.59, 0.132, 6.02, 1.04, "");
+      const row = { id, header, task, stamp, date, time, pair, winner, marks: [] };
+      records.push(row);
+      for (const [j, side] of sides.entries()) {
+        const { s, previous, value } = pair[j],
+          x = side * 4.146;
+        const m = spot(o, side * 1.566, y, 2.927, 1.86, { x });
+        const title = id === 2 ? clock(pair[j].at) : s.name;
+        const data = id === 0 ? (previous / 100).toFixed(2) + " → " + num(s, value) : num(s, value);
+        Object.assign(m, { row, j, name: title, data, icon: s.type === "r" ? "rain" : "map" });
+        row.marks.push(m);
+        const exhibit = parkExhibits.station(T, kit, group, x, y, s.type, previous, value, id);
+        m.prop.stage = exhibit.stage;
+        models.push(exhibit.animate);
+      }
+    }
+    const mast = sign(0, 7.02, 1.005, 6.25, 1.43, "", ink, false);
+    kit.batch(
+      [
+        [0, 7.16, 0.04, 6.39, 0.196, 1.76, "123958"],
+        [0, 7.16, 1.807, 6.57, 0.27, 0.116, "ffd68c"],
+      ],
+      group,
+    );
+    function paint() {
+      mast.render(
+        plate(
+          "東京の川　過去の記録",
+          "2026年　比較調査 " + done.size + " / 3",
+          done.size === 3 ? green : ink,
+        ),
+      );
+      for (const row of records) {
+        const ok = done.has(row.id);
+        row.header.render(
+          text(
+            [
+              [row.stamp, 0.23, 0.36, "#abf6ff"],
+              [(ok ? "✓ " : "") + questions[row.id], 0.713, 0.487],
+            ],
+            ok ? green : ink,
+          ),
+        );
+        for (const m of row.marks) {
+          m.found = ok && m.j === row.winner;
+          m.label.render(
+            plate((m.found ? "✓ " : "") + m.name, m.data, m.found ? green : ok ? "#4e6573" : cyan),
+          );
+        }
+      }
+    }
+    const openRecord = () => {
+      const m = targets[station],
+        r = m.row;
+      tokyoDesk.open("map", {
+        i: r.pair[m.j].i,
+        d: r.date,
+        time: r.pair[m.j].at,
+        from: ["観測デッキに戻る", () => dismiss()],
+      });
+    };
+    function visit(m) {
+      const r = m.row;
+      station = targets.indexOf(m);
+      if (done.has(r.id)) {
+        notice(m.name + "　" + m.data + "\n左上からこの観測所の地図へ", 1.7);
+      } else if (m.j !== r.winner) {
+        const why = [
+          "ここは水位が下がっているよ",
+          "同じ時刻のもう一方の雨量は？",
+          "０ミリは観測した結果だよ",
+        ];
+        notice(m.name + "　" + m.data + "\n" + why[r.id], 2.1);
+        tone(322, 0.075);
+      } else {
+        done.add(r.id);
+        const record = notebook.tokyo();
+        if (!record.compared.includes(r.id)) record.compared.push(r.id);
+        notebook.setTokyo(record);
+        const why = ["同じ石神井川でも、変化が逆だね", "場所で雨の量が違うね", "記録なしはゼロとは違うよ"];
+        notice("✓ " + m.name + "　" + m.data + "\n" + why[r.id], 1.9);
+        tone(done.size === 3 ? 985 : 776, 0.109);
+        if (done.size === 3) {
+          notebook.complete("survey");
+          say("tkDuoPass");
+        }
+        paint();
+      }
+      update();
+    }
+    function list() {
+      const m = targets[station];
+      openSheet(
+        book,
+        `<p>${help}</p>${primary("parkMap", m.row.pair[m.j].s.name + "を地図で開く", "map")}
+   <p class="note">東京都水防災総合情報システムの過去の記録を使った展示だよ。並び方や模型は学習用で、実際の位置や現在の様子とは違うよ。</p>
+   <div class="tripDiscover">${records.map((r) => `<div>${tile("book", 28)}<span><b>${done.has(r.id) ? "✓ " : ""}${dateName(r.date)}　${clock(r.time)}　${r.task.name}</b><br>${done.has(r.id) ? (r.id === 2 ? "渋谷橋の雨量は12時30分が０ミリ。12時40分は記録がなく、降った量は分かりません。" : r.task.why) : questions[r.id]}</span></div>`).join("")}</div>
+   ${tokyoDesk.credit()}${primary("close", "デッキに戻る", "play")}`,
+        false,
+      );
+    }
+    paint();
+    return {
+      book,
+      help,
+      list,
+      openRecord,
+      visit,
+      hit: hitTest(T, targets),
+      snapshot: () => ({ layout, station }),
+      tick(dt) {
+        if (!reduced.matches) elapsed += dt;
+        for (const fn of models) fn(elapsed, reduced.matches);
+      },
+      status: () => ({ room: "東京の川を調べる", title: "過去の記録　", count: done.size + " / 3" }),
+      cue: () =>
+        done.size === 3
+          ? "３つの調査を達成！　見比べ名人\n左上から記録を見返せるよ"
+          : "左右を見比べ、答えの記録まで歩こう\n左上から東京の観測地図へ",
+      voice: () => "tkDuo",
+      reward: { action: "東京の観測地図", icon: "map" },
+      inspect: openRecord,
+    };
+  }
+
+  function glossary(o) {
+    const { T, targets, group, kit, saved, sign, notice, update, done } = o;
+    const { lessons, card, kana, clip } = wordQuest;
+    const book = "ことばの展示ガイド";
+    const help =
+      "奥にある模型と手前の名前を１つずつ、歩いてペアにしよう。どちらからでもいいよ。同じものをもう一度選ぶと手を離せるよ。";
+    const layout = saved?.layout ?? Math.floor(Math.random() * 24);
+    const full = (n) => [0, 1, 2, 3].every((i) => done.has(4 * n + i));
+    const next = () => [0, 1, 2, 3].find((n) => !full(n));
+    let chapter = saved && !full(saved.chapter) ? saved.chapter : next();
+    let held = saved?.held ?? -1,
+      t = 0;
+    const hints = [
+      "雨を受ける白い筒",
+      "雨の棒１本",
+      "６本の合計",
+      "時計の表示",
+      "橋の下のセンサー",
+      "赤白の目盛り",
+      "岸の石積み",
+      "水の一番上",
+      "山から来る水",
+      "海へ行く水",
+      "川が出会う",
+      "雨が集まる土地",
+      "水が越える壁",
+      "縦の穴",
+      "地下にためる",
+      "水をくみ上げる",
+    ];
+    const names = ["Ａ", "Ｂ", "Ｃ", "Ｄ"];
+    const props = [];
+    const banner = sign(0, 6.96, 1.07, 5.91, 1.49, "", ink, false);
+    kit.batch(
+      [
+        [0, 7.12, -0.04, 6.13, 0.255, 1.91, "153755"],
+        [0, 7.12, 1.89, 6.29, 0.28, 0.085, "ffc750"],
+      ],
+      group,
+    );
+    const gate = sign(0, 0.225, 0.125, 4.63, 0.636, "");
+    for (let i = 0; i < 8; i++) {
+      const model = i < 4,
+        j = i % 4,
+        side = j % 2 ? 1 : -1;
+      const y = model ? (j < 2 ? 4.48 : 1.84) : j < 2 ? -1.08 : -3.12;
+      const x = side * (model ? 1.21 : 1.226);
+      const m = spot(o, x, y, model ? 2.085 : 2.316, model ? 1.65 : 1.613, model ? { x: side * 3.71 } : null);
+      Object.assign(m, { model, index: i, icon: model ? "walk" : "book" });
+    }
+    // Keep the model-to-name permutation fixed throughout a resumed visit.
+    function mount() {
+      for (const q of props) q.group.visible = false;
+      if (!props[chapter]) {
+        const holder = new T.Group();
+        group.add(holder);
+        const exhibits = targets
+          .slice(0, 4)
+          .map((m, i) =>
+            parkExhibits.word(T, kit, holder, m.prop.x, m.y + (i < 2 ? 0.67 : -0.18), chapter * 4 + i),
+          );
+        props[chapter] = { group: holder, exhibits };
+      }
+      props[chapter].group.visible = true;
+      let code = (layout + 7 * chapter) % 24;
+      const pool = [0, 1, 2, 3],
+        order = [];
+      while (pool.length) {
+        const n = pool.length;
+        order.push(pool.splice(code % n, 1)[0]);
+        code = Math.floor(code / n);
+      }
+      if (order.every((a, i) => a === i)) order.push(order.shift());
+      for (const m of targets) {
+        if (m.model) m.prop.stage = props[chapter].exhibits[m.index].stage;
+        m.id = 4 * chapter + (m.model ? m.index : order[m.index - 4]);
+      }
+      if (held !== -1 && done.has(targets[held].id)) held = -1;
+    }
+    function paint() {
+      const count = [0, 1, 2, 3].filter((i) => done.has(i + 4 * chapter)).length;
+      banner.render(plate(lessons[chapter], "模型と名前　" + count + " / 4", count === 4 ? green : ink));
+      gate.render(studioLabel("↑ 模型　　名前 ↓", ink));
+      for (const m of targets) {
+        m.found = done.has(m.id);
+        const active = m.index === held;
+        const label = card(m.id)[0],
+          reading = kana(m.id);
+        m.name = m.model ? (m.found ? label : "模型" + names[m.index]) : label;
+        if (m.model && !m.found) {
+          m.label.render(plate((active ? "● " : "") + names[m.index], hints[m.id], active ? amber : cyan));
+        } else {
+          m.label.render(
+            text(
+              [
+                [reading, 0.224, 0.265, "#dcfcff"],
+                [(m.found ? "✓ " : active ? "● " : "") + label, 0.663, 0.473],
+              ],
+              m.found ? green : active ? amber : plum,
+            ),
+          );
+        }
+      }
+    }
+    const cue = () => {
+      if (done.size === 16) return "16の言葉がそろったよ！　川のことば博士";
+      if (held === -1) return "奥の模型と手前の名前でペアを作ろう\n好きな模型か名前の前に歩いてね";
+      const a = targets[held];
+      return (
+        (a.model
+          ? "模型" + names[a.index] + " の名前は？"
+          : card(a.id)[0] + "（" + kana(a.id) + "）の模型は？") +
+        "\n" +
+        card(a.id)[1]
+      );
+    };
+    function visit(m) {
+      const a = targets[held];
+      if (m.found) {
+        notice(card(m.id)[0] + "　" + kana(m.id) + "\n" + card(m.id)[2], 2.28);
+        say(clip(m.id, false));
+        return;
+      }
+      if (m === a) {
+        held = -1;
+        notice("選び直せるよ", 0.74);
+        stopVoice();
+      } else if (!a || a.model === m.model) {
+        held = m.index;
+        notice(cue(), 0.08);
+        tone(612, 0.064);
+        say(clip(m.id, true));
+      } else if (a.id !== m.id) {
+        notice(
+          "組み合わせが違うみたい\n" +
+            (a.model ? "模型" + names[a.index] + "　" : card(a.id)[0] + "　") +
+            card(a.id)[1],
+          1.68,
+        );
+        tone(323, 0.07);
+        return;
+      } else {
+        const matched = m.id;
+        done.add(matched);
+        notebook.learnWord(matched);
+        held = -1;
+        const label = card(m.id)[0] + "（" + kana(m.id) + "）";
+        const last = done.size === 16;
+        const change = full(chapter) && !last;
+        if (last) notebook.complete("glossary");
+        else if (change) {
+          chapter = next();
+          mount();
+        }
+        notice(
+          "✓ " +
+            label +
+            "\n" +
+            (last ? "16の言葉を集めたよ！" : change ? "次の展示　" + lessons[chapter] : card(m.id)[2]),
+          1.91,
+        );
+        tone(last ? 995 : change ? 918 : 808, 0.121);
+        say(clip(matched, false));
+      }
+      paint();
+      update();
+    }
+    const inspect = () => wordQuest.open("walk", chapter, true, held >= 0 ? targets[held].id : chapter * 4);
+    function list() {
+      openSheet(
+        book,
+        `<p>${help}</p><div class="tripDiscover">${lessons
+          .map((title, j) => {
+            const found = [0, 1, 2, 3].map((i) => i + j * 4).filter((i) => done.has(i));
+            return `<div>${tile(full(j) ? "trophy" : "book", 26)}<span><b>${title}　${found.length} / 4</b><br>${found.length ? found.map(wordQuest.ruby).join("　") : "まだ見つけていないよ"}</span></div>`;
+          })
+          .join("")}</div>
+   ${primary("close", "展示に戻る", "play")}${secondary("parkMap", "模型を回して調べる・クイズで復習")}`,
+        false,
+      );
+    }
+    mount();
+    paint();
+    return {
+      book,
+      help,
+      list,
+      visit,
+      cue,
+      inspect,
+      openRecord: inspect,
+      hit: hitTest(T, targets),
+      voice: () => (held >= 0 ? clip(targets[held].id, true) : null),
+      finished: () => done.size === 16,
+      snapshot: () => ({ held, chapter, layout }),
+      reward: { icon: "book", action: "集めた言葉を見る" },
+      status: () => ({ room: "川のことば図鑑", title: lessons[chapter] + "　", count: done.size + " / 16" }),
+      tick(dt) {
+        if (!reduced.matches) t += dt;
+        for (const model of props[chapter].exhibits) model.animate(t, reduced.matches);
+      },
+    };
+  }
+  return { has, build, survey, glossary };
+})();
+
+;
+"use strict";
+// All moving parts share the main renderer. One buffer per moving set,
+// with the stationary blocks merged once when an exhibit is installed.
+const parkExhibits = (() => {
+  const navy = "153556",
+    sky = "7fe2ff",
+    water = "118bca",
+    foam = "bdfbfa",
+    white = "fffbeb",
+    red = "de513c",
+    gold = "ffca38",
+    grass = "84c85a",
+    grey = "849caa",
+    dark = "384864";
+  function stand(T, kit, owner, x, y, w) {
+    const stage = new T.Group();
+    stage.position.set(x, 0, -y);
+    owner.add(stage);
+    const pieces = [],
+      actions = [],
+      b = (...p) => pieces.push(p);
+    const part = (a, dx = 0, dy = 0, dz = 0) => {
+      const m = kit.batch(a, stage, false);
+      m.position.set(dx, dz, -dy);
+      return m;
+    };
+    b(0, 0, -0.67, w + 0.03, 2.41, 0.625, navy);
+    b(0, 0, -0.049, w + 0.087, 2.42, 0.084, gold);
+    b(0, 0, 0.038, w, 2.37, 0.082, "387897");
+    function sign(x, y, z, w, h, caption, bg = "#16385a", flat = false) {
+      const a = studioSign(T, stage, x, y, z, w, h, studioLabel(caption, bg), 0, 256);
+      a.mesh.rotation.x = flat ? -Math.PI / 2 : -0.49;
+      return a;
+    }
+    function drops(x, y, z, w, d, count, len) {
+      // Offset the groups so each band re-enters at the top independently.
+      for (let j = 0; j < 4; j++) {
+        const list = [];
+        for (let k = 0; k < count; k++)
+          list.push([
+            (((j * 23 + k * 37) % 89) / 89 - 0.48) * w,
+            (((j * 37 + k * 29) % 67) / 67 - 0.48) * d,
+            0,
+            0.041,
+            0.04,
+            0.18,
+            k % 2 ? sky : white,
+          ]);
+        const m = part(list, x, y, z);
+        actions.push((t) => (m.position.y = z + len * (1 - ((t * 1.7 + j * 0.25) % 1))));
+      }
+    }
+    function gauge(x, y, s = 1) {
+      b(x, y, 0.12, 0.87 * s, 0.83 * s, 0.16, navy);
+      b(x, y, 0.28, 0.58 * s, 0.55 * s, 0.98 * s, white);
+      b(x, y, 0.28 + 0.57 * s, 0.59 * s, 0.58 * s, 0.105 * s, water);
+      b(x, y, 0.28 + 0.93 * s, 0.79 * s, 0.82 * s, 0.174 * s, white);
+      b(x, y, 0.28 + 1.11 * s, 0.62 * s, 0.65 * s, 0.016, navy);
+      b(x, y - 0.29 * s, 0.31, 0.4 * s, 0.047, 0.36 * s, navy);
+      b(x, y - 0.323 * s, 0.31 + 0.19 * s, 0.21 * s, 0.037, 0.09 * s, sky);
+    }
+    const finish = () => {
+      kit.batch(pieces, stage, false);
+      return { stage, animate: (t, still) => actions.forEach((fn) => fn(t, still)) };
+    };
+    return { stage, b, part, actions, drops, gauge, sign, finish };
+  }
+  function station(T, kit, group, x, y, type, previous, value, id) {
+    const { b, part, actions, drops, gauge, sign, finish } = stand(T, kit, group, x, y, 1.87);
+    if (value == null) {
+      for (let j = -3; j <= 3; j++) b(j * 0.25, 0, 0.125, 0.137, 1.87, 0.035, "668398");
+      sign(0, 0, 1.04, 1.744, 1.39, "？", "#604274");
+    } else if (type === "r") {
+      gauge(0, 0.08, 0.9);
+      if (value > 0) drops(0, 0, 1.34, 1.46, 1.32, value > 5 ? 6 : 1, 1.016);
+      for (let j = -1; j <= 1; j++)
+        b(j * 0.465, 0.13, 2.54, 0.613, 0.872, [0.252, 0.489, 0.338][j + 1], value > 5 ? grey : "e2fcff");
+      for (let i = 0; i < 5; i++)
+        b(-0.676 + i * 0.338, -0.806, 0.12, 0.286, 0.32, 0.068, i < Math.ceil(value / 4) ? sky : navy);
+    } else {
+      for (const s of [-1, 1]) {
+        b(0.792 * s, 0, 0.12, 0.28, 2.21, 1.28, "a3afaa");
+        b(0.792 * s, 0, 1.41, 0.292, 2.23, 0.11, grass);
+      }
+      b(0, 0.622, 1.55, 1.926, 0.662, 0.184, red);
+      b(0, 0.622, 1.737, 1.94, 0.679, 0.08, grey);
+      b(0, 0.292, 1.302, 0.22, 0.29, 0.242, gold);
+      const surf = part(
+        [
+          [0, 0, 0, 1.286, 2.182, 1, water],
+          [0, 0, 0.945, 1.29, 2.18, 0.067, "41e3ef"],
+          [-0.2, -0.51, 1.026, 0.45, 0.113, 0.021, white],
+          [0.3, 0.11, 1.026, 0.35, 0.08, 0.021, white],
+        ],
+        0,
+        0,
+        0.12,
+      );
+      for (let k = 0; k < 12; k++)
+        b(-0.502, -0.88, 0.121 + k * 0.116, 0.19, 0.107, 0.115, k % 2 ? red : white);
+      const up = value > previous;
+      sign(0.205, -0.87, 1.526, 0.748, 0.665, up ? "↑" : "↓", "#195172");
+      actions.push((t, still) => {
+        const u = still ? 1 : Math.min(1, t * 0.87);
+        surf.scale.y = 0.28 + 0.77 * (up ? u : 1 - u);
+      });
+    }
+    return finish();
+  }
+
+  function word(T, kit, owner, x, y, id) {
+    const { stage, b, part, actions, drops, gauge, sign, finish } = stand(T, kit, owner, x, y, 2.29);
+    stage.scale.y = 0.86;
+    function current(x, y, width, length, z = 0.217) {
+      b(x, y, z - 0.085, width, length, 0.085, water);
+      const waves = part(
+        [
+          [-0.12, 0.16, 0, 0.24, 0.065, 0.034, foam],
+          [0.12, -0.2, 0, 0.147, 0.074, 0.023, sky],
+        ],
+        x,
+        y,
+        z + 0.016,
+      );
+      actions.push((t) => (waves.position.z = -y + (((t * 0.63) % 1) - 0.5) * (length - 0.59)));
+    }
+    function spire(x, y, h) {
+      b(x, y, 0.152, 0.52, 0.49, h, "f8db9d");
+      b(x, y, 0.151 + h, 0.593, 0.574, 0.089, red);
+      for (let i = 0; i < h - 0.2; i += 0.24)
+        for (const s of [-1, 1]) b(x + s * 0.117, y - 0.25, 0.259 + i, 0.139, 0.032, 0.128, navy);
+    }
+    if (id === 0) {
+      gauge(0, 0, 1.28);
+      drops(0, 0, 1.72, 0.72, 0.74, 2, 0.65);
+      b(0, -0.88, 0.13, 1.37, 0.25, 0.043, sky);
+    } else if (id <= 2) {
+      b(0, 0.646, 0.132, 2.16, 0.175, 1.81, navy);
+      for (let i = 0; i < 6; i++) {
+        const h = [1, 2, 3, 6, 5, 4][i] * 0.218,
+          x = (i - 2.5) * 0.324;
+        b(x, 0.143, 0.138, 0.263, 0.72, h, id === 2 || i === 3 ? gold : water);
+        b(x, 0.14, 0.14 + h, 0.27, 0.73, 0.05, id === 2 || i === 3 ? white : sky);
+      }
+      sign(0, -0.54, 0.58, 2.14, 0.859, id === 2 ? "計 21 mm" : "6 mm", id === 2 ? "#794328" : "#0a5276");
+    } else if (id === 3) {
+      for (let i = -4; i <= 4; i++) {
+        const edge = Math.round(Math.sqrt(20 - i * i));
+        b(0, 0.14, 1.17 + i * 0.193, 0.193 * (2 * edge + 1), 0.41, 0.198, navy);
+        b(0, -0.088, 1.178 + i * 0.193, 0.193 * (2 * edge - 1), 0.078, 0.193, white);
+      }
+      b(0, -0.14, 1.17, 0.087, 0.057, 0.7, navy);
+      b(0.247, -0.16, 1.156, 0.59, 0.064, 0.1, red);
+      sign(0, -0.724, 0.42, 1.96, 0.667, "15:00");
+    } else if (id === 4) {
+      current(0, 0, 2.18, 2.21);
+      for (const s of [-1, 1]) b(s * 0.935, 0.24, 0.15, 0.293, 0.55, 1.42, grey);
+      b(0, 0.26, 1.59, 2.27, 0.792, 0.25, red);
+      b(0, 0.26, 1.85, 2.29, 0.806, 0.107, dark);
+      b(0, -0.076, 1.122, 0.59, 0.63, 0.519, gold);
+      b(0, -0.119, 1.015, 0.317, 0.315, 0.125, navy);
+      for (let j = 0; j < 4; j++) b(0, -0.14, 0.281 + 0.19 * j, 0.078, 0.082, 0.13, gold);
+    } else if (id === 5) {
+      current(0, 0, 2.185, 2.243);
+      for (let i = 0; i < 10; i++) {
+        b(0, 0, 0.164 + i * 0.195, 0.61, 0.26, 0.193, i % 2 ? white : red);
+        b(-0.19, -0.148, 0.271 + i * 0.195, 0.221, 0.063, 0.044, navy);
+      }
+      b(0.317, 0, 0.142, 0.055, 0.3, 2.042, dark);
+    } else if (id === 6) {
+      current(0, -0.72, 2.236, 0.846);
+      for (let j = 0; j < 4; j++)
+        for (let i = 0; i < 4; i++)
+          b(
+            (i - 1.5) * 0.548,
+            -0.041 + j * 0.218,
+            0.14 + j * 0.338,
+            0.529,
+            0.655,
+            0.326,
+            [grey, "53667c", "acb5b1"][(i + j) % 3],
+          );
+      b(0, 0.777, 1.49, 2.267, 0.734, 0.126, grass);
+    } else if (id === 7) {
+      const pool = part(
+        [
+          [0, 0, 0, 2.18, 2.19, 1, water],
+          [0, 0, 0.995, 2.19, 2.2, 0.051, "32cde6"],
+          ...Array.from({ length: 6 }, (_, i) => [
+            i % 2 ? 0.35 : -0.46,
+            (i - 2.5) * 0.326,
+            1.06,
+            0.35 + i * 0.045,
+            0.09,
+            0.044,
+            white,
+          ]),
+        ],
+        0,
+        0,
+        0.133,
+      );
+      actions.push((t) => (pool.scale.y = 0.74 + 0.29 * Math.sin(t * 2.44)));
+      for (const s of sides) b(s * 1.074, 0.064, 0.12, 0.086, 2.273, 1.181, dark);
+    } else if (id === 8) {
+      for (const s of sides)
+        for (let j = 0; j < 4; j++)
+          b(
+            s * 0.661,
+            0.56,
+            0.121 + 0.35 * j,
+            0.971 - j * 0.18,
+            1.167 - 0.177 * j,
+            0.37,
+            j === 3 ? white : j === 2 ? "a4c97d" : "53ac65",
+          );
+      current(0, -0.48, 0.54, 1.251);
+      for (let j = 0; j < 4; j++)
+        b(0, 0.053 + j * 0.24, 0.2 + 0.15 * j, 0.442, 0.272, 0.183, j % 2 ? water : sky);
+      drops(0, 0.41, 1.48, 1.5, 0.53, 3, 0.582);
+    } else if (id === 9) {
+      b(0, 0, 0.121, 2.241, 2.326, 0.107, grass);
+      current(0, 0.35, 0.65, 1.53, 0.257);
+      current(0, -0.715, 2.266, 0.834, 0.264);
+      spire(0.76, 0.754, 0.69);
+      spire(-0.72, 0.654, 0.485);
+      sign(0, -0.748, 0.321, 1.22, 0.57, "海", "#105887", true);
+    } else if (id === 10 || id === 11) {
+      b(0, 0, 0.122, 2.247, 2.312, 0.12, grass);
+      for (const s of sides) {
+        for (let j = 0; j < 6; j++) {
+          b(s * (0.149 + j * 0.134), 0.047 + j * 0.176, 0.245, 0.459, 0.231, 0.057, water);
+          if (id === 11)
+            b(s * (0.741 + j * 0.061), -0.71 + j * 0.288, 0.246, 0.261, 0.307, 0.16 + j * 0.087, "2c8758");
+        }
+        const dot = part([[0, 0, 0, 0.155, 0.166, 0.053, white]]);
+        actions.push((t) => {
+          const n = 1 - ((t * 0.65) % 1);
+          dot.position.set(s * (0.149 + 0.686 * n), 0.316, -n * 0.911);
+        });
+      }
+      current(0, -0.495, 0.62, 1.173, 0.321);
+      if (id === 11) {
+        drops(0, 0.276, 0.84, 1.966, 0.96, 4, 0.864);
+        for (const s of [-1, 0, 1]) b(s * 0.56, 0.58, 1.856, 0.746, 0.68, s === 0 ? 0.391 : 0.223, "efffff");
+      } else b(0, -0.594, 0.414, 1.651, 0.273, 0.094, red);
+    } else if (id === 12) {
+      b(0, 0.613, 0.126, 2.12, 1.04, 0.896, water);
+      b(0, 0.042, 0.127, 2.184, 0.318, 1.073, "ced2b6");
+      for (let i = -2; i <= 2; i++) {
+        b(0.341 * i, 0.061, 1.213, 0.282, 0.689, 0.115, "32cde6");
+        b(0.341 * i, -0.28, 0.215, 0.282, 0.156, 1.05, water);
+      }
+      current(0, -0.647, 2.18, 0.899);
+    } else if (id === 13) {
+      for (const s of sides) b(s * 0.697, 0.211, 0.147, 0.517, 1.23, 1.832, "b2bfbd");
+      b(0, 0.72, 0.136, 1.716, 0.21, 1.859, grey);
+      for (let j = 0; j < 3; j++) {
+        const stream = part([[0, 0, 0, 0.612, 0.57, 0.488, j === 1 ? sky : water]], 0, 0.071);
+        actions.push((t) => (stream.position.y = 0.25 + ((2.4 - ((t * 1.63) % 1.73) + j * 0.578) % 1.73)));
+      }
+      current(0, -0.567, 1.159, 1.146);
+    } else if (id === 14) {
+      for (const s of sides) b(s * 1.007, 0.02, 0.132, 0.213, 1.945, 1.051, grey);
+      b(0, 0.863, 0.132, 2.14, 0.195, 1.064, "606d75");
+      for (let j = 0; j < 4; j++) b(0, 0.015, 1.161 + j * 0.12, 2.217 - j * 0.407, 1.97, 0.137, "bbc7c7");
+      b(0, 0.02, 0.15, 1.808, 1.74, 0.61, water);
+      b(0, -0.15, 0.731, 1.809, 1.492, 0.051, sky);
+      spire(0, 0.494, 1.746);
+    } else {
+      current(0, -0.274, 2.19, 1.636);
+      b(-0.754, 0.387, 0.27, 0.238, 0.299, 1.438, gold);
+      b(0, 0.386, 1.51, 1.643, 0.332, 0.266, gold);
+      b(0.792, 0.386, 1.133, 0.276, 0.317, 0.592, gold);
+      b(0.792, 0.375, 0.321, 0.163, 0.18, 0.818, sky);
+      b(-0.434, 0.024, 0.232, 1.074, 0.789, 1.121, red);
+      const rotor = part(
+        [
+          [0, 0, -0.085, 0.896, 0.119, 0.169, white],
+          [0, 0, -0.448, 0.179, 0.119, 0.896, white],
+          [0, -0.041, -0.125, 0.229, 0.144, 0.239, gold],
+        ],
+        -0.433,
+        -0.432,
+        0.811,
+      );
+      actions.push((t) => (rotor.rotation.z = t * 2.69));
+    }
+    return finish();
+  }
+  const sides = [-1, 1];
+  return { station, word };
 })();
 
 ;
@@ -43961,8 +44831,8 @@ const wordQuest = (() => {
   const btn = (act, content, cls = "", extra = "") =>
     `<button type="button" data-wd="${act}" class="${cls}" ${extra}>${content}</button>`;
   const ruby = (i) => `<ruby>${card(i)[0]}<rt>${kana(i)}</rt></ruby>`;
-  const entry = () =>
-    `<button data-act="wordQuest" class="wdEntry">${tile("book", 33)}<span><b>川のことば図鑑</b><small>声と模型でクイズ　${notebook.words().length} / 16 問</small></span>${icon("next", 20)}</button>`;
+  const entry = (walk = false) =>
+    `<button data-act="${walk ? "wordQuest" : "wordDesk"}" class="wdEntry">${tile("book", 33)}<span><b>川のことば図鑑</b><small>${walk ? "歩いて模型とペアに" : "声と模型でクイズ"}　${notebook.words().length} / 16</small></span>${icon("next", 20)}</button>`;
   const lessonTab = (j, current) =>
     btn(
       "room" + j,
@@ -44008,7 +44878,7 @@ const wordQuest = (() => {
         <div class="wdFoot"></div>
       </section>
      </div>
-     <div class="wdActions">${btn("exit", icon("return", 17) + { book: "手帳へ", settings: "設定へ", campus: "校舎へ", history: "会話へ", title: "タイトルへ" }[origin])}<strong></strong>${btn("tokyo", "東京の地図で探す" + icon("next", 16))}</div>
+     <div class="wdActions">${btn("exit", icon("return", 17) + { book: "手帳へ", settings: "設定へ", campus: "校舎へ", history: "会話へ", title: "タイトルへ", walk: "展示へ戻る" }[origin])}<strong></strong>${btn("tokyo", "東京の地図で探す" + icon("next", 16))}</div>
    </div>`,
       false,
     );
@@ -44296,7 +45166,7 @@ const wordQuest = (() => {
       ? `<div class="wdRelated"><strong>会話に出てきた言葉</strong>${found.map((i) => `<button type="button" data-act="wordLink${i}">${ruby(i)}${icon("next", 16)}</button>`).join("")}</div>`
       : "";
   }
-  return { open, entry, release, fromLines };
+  return { open, entry, release, fromLines, lessons, card, clip, kana, ruby };
 })();
 
 ;
@@ -44319,9 +45189,9 @@ function stageShelf(learn = false) {
   ];
   const activities = [
     ["explore", "晴れた街を下見", "walk", "家・学校・橋・雨量計"],
-    ["tokyoExplore", "東京の川を調べる", "map", "東京の観測地図"],
+    ["tokyoExplore", "東京の川を調べる", "map", "歩いて２地点の記録を比較"],
     ["classInfo", "防災教室", "flag", "３つの課題に挑戦"],
-    ["wordQuest", "川のことば図鑑", "book", "声と模型で全16問"],
+    ["wordQuest", "川のことば図鑑", "book", "模型に名前をつけよう"],
     ["packKit", "持ち出し袋", "bag", "棚を歩いて荷造り"],
     ["rainLab", "雨の実験室", "rain", "雨を操り、変化を記録"],
     ["workshop", "まちづくり工房", "home", "通りを歩いて工事しよう"],
@@ -45433,7 +46303,9 @@ document.addEventListener("click", (e) => {
     const n=Number(key.slice("wordLink".length));
     return wordQuest.open(layer.classList.contains("schoolDialog")?"campus":"history",Math.floor(n/4),true,n);
   }
-  if (key === "wordQuest") return wordQuest.open();
+  if (key === "wordQuest") return notebook.visitPractice("glossary");
+  if (key === "wordDesk") return wordQuest.open(walking ? "walk" : undefined);
+  if (key === "parkMap") return walking?.openRecord();
   if (key === "bcPronounce") return bcNews.pronounce();
   if (key === "bcListen") {
     if (muted) {
@@ -45445,7 +46317,8 @@ document.addEventListener("click", (e) => {
   }
   if (key === "tokyoCenter") return notebook.visitCenter();
   if (key === "tokyoCourse") return tokyoDesk.open("course");
-  if (key === "tokyoExplore") {
+  if (key === "tokyoExplore" && !walking) return notebook.visitPractice("survey");
+  if (key === "tokyoMap" || key === "tokyoExplore") {
     walking?.pause();
     const origin = layer.classList.contains("notebookDialog")
       ? ["防災手帳に戻る", () => notebook.command("backBook")]
@@ -45524,9 +46397,11 @@ if (location.hash === "#stages") stageShelf();
 if (location.hash === "#learn") stageShelf(true);
 if (location.hash === "#aqua") aquaQuest.intro();
 if (location.hash === "#haru") haruQuest.intro();
-if (location.hash === "#words") wordQuest.open("title");
+if (location.hash === "#words") notebook.visitPractice("glossary");
+if (location.hash === "#word-models") wordQuest.open("title");
 if (location.hash === "#studio") bcNews.home();
-if (location.hash === "#tokyo") tokyoDesk.open();
+if (location.hash === "#tokyo") notebook.visitPractice("survey");
+if (location.hash === "#tokyo-map") tokyoDesk.open();
 if (location.hash === "#walk") startWalk();
 if (location.hash === "#quest") initStage(1, true);
 if (location.hash === "#paws") pawGame.open();
