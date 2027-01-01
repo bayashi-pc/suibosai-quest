@@ -14563,6 +14563,26 @@ dialog.tnWorld.hkWide {
   }
 }
 
+.tripDiscover {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+.tripDiscover > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #143655;
+  background: #e3f5fd;
+  border-left: 5px solid #2485ab;
+  padding: 9px 12px;
+  border-radius: 10px;
+  line-height: 1.48;
+  font-size: 14px;
+}
+.tripDiscover svg {
+  flex-shrink: 0;
+}
 .walkView.atWork :is(.markerLayer, .guideGo, .keyguide, .touchlook),
 .walkView:not(.atWork) .workDock,
 .walkView.expanded .workDock {
