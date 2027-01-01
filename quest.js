@@ -22764,10 +22764,10 @@ const tnTrip = (() => {
     "左手の受付へ行こう。今日の調査は、川から取り込んだ水の行き先だよ。",
     "青い見学デッキへ。川の模型で、水位と壁の高さを比べよう。",
     "銀色の見学リフトへ。地下約50ｍをめざすよ。",
-    "丸い通路の西側、青い観察台から上を見よう。",
+    "点検のさくと青い案内板を見比べて、観察台を探そう。",
     "北の黄色い入口へ進もう。見学中のトンネルは空だよ。",
     "青い測定リングへ。ライトで円の大きさを測ってみよう。",
-    "川の番号が書かれた台を３つ調べよう。好きな順に選べるよ。",
+    "川の番号がある台の前で、光る床を踏もう。３つの川はどの順番でもいいよ。",
     "奥のリフトで地上へ戻ろう。水を流す実験は地上で始めるよ。",
     "真ん中の模型の前へ。水が通る順番を考えよう。",
     "右手の地図テーブルへ。杉並区の調節池を探そう。",
@@ -22777,7 +22777,7 @@ const tnTrip = (() => {
     "tnReception",
     "tnVisitWeir",
     "tnDown",
-    "tnLow tnShaftGo",
+    "tnShaftGo",
     "tnGate",
     "tnBeam",
     "tnSigns",
@@ -22817,6 +22817,7 @@ const tnTrip = (() => {
   const initial = () => ({
     step: 0,
     cap: 0,
+    layout: 0,
     found: 0,
     branch: 0,
     echo: false,
@@ -22828,13 +22829,18 @@ const tnTrip = (() => {
   function plan(s) {
     const j = index(s),
       room = areas[j],
-      targets = stops[j],
+      mirror = s.layout === 1 ? -1 : 1,
+      targets = stops[j].map((g) =>
+        (j === 1 && g.key === "look") || (j === 2 && g.key.startsWith("river"))
+          ? { ...g, x: mirror * g.x }
+          : g,
+      ),
       blocks = [];
     const spawn = [
-      [0.47, -10.165, -0.321],
-      [0, -8.663, -1.21],
-      [-0.25, -24.118, 0.025],
-      [0, -10.447, 0.041],
+      [0.47, -10.165, 0],
+      [0, -8.663, 0],
+      [-0.25, -24.118, 0],
+      [0, -10.447, 0],
     ][j];
     const bounds = [
       [-17.76, 17.76, -12.4, 12.041],
@@ -22842,7 +22848,12 @@ const tnTrip = (() => {
       [-2.682, 2.682, -26.046, 23.077],
       [-13.611, 13.611, -12.165, 10.019],
     ][j];
+    const fixtures = [];
     const add = (x, y, w, d) => blocks.push([x - w / 2, x + w / 2, y - d / 2, y + d / 2]);
+    const fixture = (type, x, y, w, d, i) => {
+      add(x, y, w, d);
+      fixtures.push({ type, x, y, w, d, i });
+    };
     if (j === 0) {
       add(-6.22, -0.106, 6.947, 2.394);
       add(-6.004, 1.236, 6.429, 2.018);
@@ -22856,11 +22867,13 @@ const tnTrip = (() => {
       add(4.548, -6.888, 2.382, 2.202);
       for (const x of [-5.792, 6.562]) add(x, -11.82, 4.37, 1.138);
     } else if (j === 1) {
-      add(-6.555, 1.106, 0.812, 1.656);
+      add(-6.555 * mirror, 1.106, 0.812, 1.656);
+      fixture("barrier", 4.74 * mirror, -7.24, 0.41, 5.83);
     } else if (j === 2) {
       for (let i = 0; i < 3; i++) {
         const g = targets[i + 1];
-        add((i === 1 ? 1 : -1) * 2.715, g.y, 1.047, 1.726);
+        add(Math.sign(g.x) * 2.715, g.y, 1.047, 1.726);
+        fixture("display", 0, g.y - 3.34, 0.94, 1.26, i);
       }
     } else {
       add(0, 0.183, 5.969, 3.74);
@@ -22878,44 +22891,16 @@ const tnTrip = (() => {
       if (j === 1 && (Math.hypot(x, y) < 6.197 + r || Math.hypot(x, y) > 11.315 - r)) return false;
       return !blocks.some((a) => x >= a[0] - r && x <= a[1] + r && y >= a[2] - r && y <= a[3] + r);
     };
-    // The lens must stay inside both curved walls. Pivot inward in tight
-    // corners, retaining a free first person view and a level horizon.
-    let previousReach = null;
-    function rig(camera, p, fp, narrow, dt) {
-      if (fp) return;
-      const a = camera.position;
-      const safe = (t) => {
-        const x = p.x + t * (a.x - p.x),
-          y = p.y + t * (-a.z - p.y),
-          z = p.z + 1.22 + t * (a.y - p.z - 1.22);
-        if (j === 1) return Math.hypot(x, y) < 11.719 && Math.hypot(x, y) > 5.739;
-        if (j === 2) return Math.hypot(x, z - 5.042) < 6.077;
-        return true;
-      };
-      let f = 1;
-      if (!safe(1) || !safe(0.5)) {
-        let hi = 1;
-        f = 0;
-        for (let i = 0; i < 14; i++) {
-          const mid = (f + hi) * 0.5;
-          if (safe(mid) && safe(mid / 2)) f = mid;
-          else hi = mid;
-        }
-      }
-      // Photo mode evaluates the same rig without advancing the walking camera.
-      if (dt) {
-        if (previousReach !== null && f > previousReach)
-          f = previousReach + (f - previousReach) * (1 - Math.exp(-dt * 5));
-        previousReach = f;
-      }
-      a.x = p.x + (a.x - p.x) * f;
-      a.z = -p.y + (a.z + p.y) * f;
-      a.y = p.z + 1.22 + f * (a.y - p.z - 1.22);
-    }
+    const pads =
+      j === 2
+        ? targets.slice(1, 4).map((g) => ({ x: Math.sign(g.x) * 1.34, y: g.y, w: 1.22, d: 2.314 }))
+        : [];
     return {
+      pads,
       room,
       bounds,
       blocks,
+      fixtures,
       spawn,
       targets,
       legal,
@@ -22924,8 +22909,10 @@ const tnTrip = (() => {
       town: false,
       pitch: [0.277, 0.201, 0.128, 0.29][j],
       reach: [5.288, 4.29, 4.548, 5.123][j],
-      speed: j === 2 ? 4.25 : 3.86,
-      rig,
+      speed: j === 2 ? 5.52 : 4.89,
+      rig: (camera, p, fp, narrow) => {
+        if (!fp) tnWalk.camera(camera, p, room, narrow);
+      },
     };
   }
   function nextUnset(bits) {
@@ -22937,6 +22924,7 @@ const tnTrip = (() => {
       if (!r || range(r.step, 10, -1) < 0 || (done && r.step !== 10)) return null;
       const s = initial();
       s.cap = range(r.cap, 2);
+      s.layout = range(r.layout, 1);
       s.step = r.step;
       s.found = s.step < 6 ? 0 : s.step > 6 ? 7 : range(r.found, 6);
       s.branch = range(r.branch, 2);
@@ -22945,10 +22933,26 @@ const tnTrip = (() => {
       s.light = r.light === true;
       s.note = range(r.note, 2);
       const p = plan(s);
-      if (Number.isFinite(r.x) && Number.isFinite(r.y) && p.legal(r.x, r.y)) {
-        s.x = r.x;
-        s.y = r.y;
-        s.yaw = Number.isFinite(r.yaw) ? r.yaw % (2 * Math.PI) : 0;
+      if (Number.isFinite(r.x) && Number.isFinite(r.y)) {
+        let x = r.x,
+          y = r.y;
+        // Old saves can sit inside a newly installed display. Keep that
+        // part of the walk and the player's discoveries when migrating.
+        if (!p.legal(x, y)) {
+          for (const f of p.fixtures) {
+            if (Math.abs(x - f.x) > f.w / 2 + 0.44 || Math.abs(y - f.y) > f.d / 2 + 0.44) continue;
+            if (f.type === "display") x = Math.sign(x || p.targets[f.i + 1].x) * 1.37;
+            else {
+              x = 0;
+              y = -8.663;
+            }
+          }
+        }
+        if (p.legal(x, y)) {
+          s.x = x;
+          s.y = y;
+          s.yaw = Number.isFinite(r.yaw) ? r.yaw % (2 * Math.PI) : 0;
+        }
       }
       s.visited = Array.from(
         new Set(
@@ -30012,6 +30016,7 @@ const hkQuality = (() => {
 })();
 function hkWalk(root, s, events) {
   const chapter = events.chapter;
+  const trail = chapter?.trail;
   const atlas = chapter?.paint || hkAtlas.paint;
   let lastLight = -1,
     drawClock = 0;
@@ -30025,12 +30030,12 @@ function hkWalk(root, s, events) {
     if(walkMark)walkMark.visible=false;
   }
   function checkCorner(){
-    if(!storyWalk)return;
-    const zone=episodeRoute.section(s,plan,p,corner,auto,aqua);
+    if(!storyWalk && !trail)return;
+    const zone=trail ? plan.room : episodeRoute.section(s,plan,p,corner,auto,aqua);
     const changed=corner!==zone;
     corner=zone;
     if(zone){
-      const {title,note,description}=episodeRoute.clue(zone,s,p,plan);
+      const {title,note,description}=(trail || episodeRoute).clue(zone,s,p,plan);
       const token=title+note+description;
       if(lastClue!==token){
         ui.corner.innerHTML="<strong>"+title+"</strong><small>"+note+"</small>";
@@ -30063,6 +30068,10 @@ function hkWalk(root, s, events) {
       ray=cast.ray;
     }
     floorTarget=episodeRoute.tap(ray,plan,p,s,coord);
+    if(trail){
+      floorTarget=trail.target(floorTarget,plan,p);
+      if(!floorTarget && plan.room==="shaft")events.tip("手すりの外の丸い通路をタップしてね。");
+    }
     if(!floorTarget || !walkMark)return;
     const {x,y}=floorTarget;
     walkMark.position.set(x,plan.height(x,y)+.115,-y);
@@ -30313,8 +30322,8 @@ function hkWalk(root, s, events) {
         : plan.town
           ? hkTown(k, plan, s, renderer)
           : hkRoom(k, plan, s, renderer);
-      if(storyWalk){
-        episodeRoute.scenery(k,plan);
+      if(storyWalk || trail){
+        if(storyWalk)episodeRoute.scenery(k,plan);
         walkMark=new T.Mesh(new T.RingGeometry(.23,.32,20),new T.MeshBasicMaterial({color:0xf4fdff,side:T.DoubleSide}));
         walkMark.rotation.x=-Math.PI/2;
         walkMark.visible=false;
@@ -30349,7 +30358,7 @@ function hkWalk(root, s, events) {
     if (!keepMoving) stopWalk();
     goal = s.step < 3 && s.detour >= 0 ? hkTrip.finds[s.detour][3] : plan.goal(s.step);
     if (!goal) throw Error("Missing episode objective " + s.step);
-    near = hkTrip.distance(p, goal) < 1.31 && hkTrip.clear(plan, p, goal);
+    near = trail ? trail.inspect(s,p,goal,plan) : hkTrip.distance(p, goal) < 1.31 && hkTrip.clear(plan, p, goal);
     if (marker) marker.position.set(goal.x, plan.height(goal.x, goal.y), -goal.y);
     root.dataset.step = s.step;
     checkCorner();
@@ -30404,7 +30413,7 @@ function hkWalk(root, s, events) {
   }
   function go() {
     if (layer.open || dim) return;
-    if (corner) return;
+    if (corner && !(trail && near)) return;
     if (near) {
       halt();
       events.action();
@@ -30419,9 +30428,11 @@ function hkWalk(root, s, events) {
     auto = !!route.length;
     controls();
   }
+  let trailHeading=0;
   function turn() {
     if (layer.open || dim) return;
     cancelTap();
+    if(trail)trailHeading=Math.cos(p.yaw)<0?0:trail.heading(s,p,plan);
     focus = true;
   }
   function change() {
@@ -30430,7 +30441,7 @@ function hkWalk(root, s, events) {
     root.classList.toggle("hkFirst", fp);
     p.pitch = fp ? 0.096 : (plan.pitch ?? (plan.town ? 0.215 : 0.461));
     ui.face.parentElement.querySelector(".hkEye span").textContent = fp ? "後ろ" : "目線";
-    focus = walkCamera.autoTurn;
+    focus = !trail && walkCamera.autoTurn;
   }
   function reset() {
     halt();
@@ -30467,7 +30478,11 @@ function hkWalk(root, s, events) {
       if (s.step===5 && p.x*side>13.91 && p.y>1.2) events.bend();
     }
     if (corner && Math.hypot(p.x-x,p.y-y)<.48*Math.hypot(dx,dy)){
-      if(plan.obstacle?.touches(p.x+dx,p.y+dy,.434)){
+      const warning=trail?.blocked(plan,p.x+dx,p.y+dy);
+      if(warning){
+        cancelTap();
+        events.tip(warning);
+      }else if(plan.obstacle?.touches(p.x+dx,p.y+dy,.434)){
         cancelTap();
         events.tip(plan.town?"工事のさくがあるよ。道の反対側を見よう。":"ここは床がぬれているよ。コーンをよけよう。");
       }else if(plan.room==="stairs" && s.step===5 && dy>0 && p.y>7.67){
@@ -30517,14 +30532,14 @@ function hkWalk(root, s, events) {
       first = route[0] || goal,
       dir = Math.atan2(first.x - p.x, first.y - p.y);
     if (focus && corner) {
-      const heading=corner==="turn"&&p.x>.84 ? Math.PI:0;
+      const heading=trail ? trailHeading : corner==="turn"&&p.x>.84 ? Math.PI:0;
       p.yaw = walkCamera.rotate(p.yaw, heading, dt, true);
       if(Math.cos(p.yaw-heading)>.9998){p.yaw=heading;focus=false;}
     } else if (((auto && walkCamera.autoTurn) || focus) && !corner) {
       p.yaw = walkCamera.rotate(p.yaw, dir, dt, focus);
       if (focus && Math.cos(dir - p.yaw) > 0.9992) focus = false;
     }
-    const speed = corner ? (plan.room==="stairs"?3.84:4.38) : (plan.speed ?? (plan.town ? 3.361 : 3.671));
+    const speed = trail ? plan.speed : corner ? (plan.room==="stairs"?3.84:4.38) : (plan.speed ?? (plan.town ? 3.361 : 3.671));
     let d = 0;
     if (power > 0.12) {
       auto = false;
@@ -30535,11 +30550,12 @@ function hkWalk(root, s, events) {
         v = (dt * speed) / Math.max(1, power);
       d = move((dx * Math.cos(yaw) + dy * Math.sin(yaw)) * v, (-dx * Math.sin(yaw) + dy * Math.cos(yaw)) * v);
     } else if (corner && floorTarget) {
-      const dist = hkTrip.distance(p,floorTarget);
+      const dest=trail ? trail.waypoint(plan,p,floorTarget) : floorTarget;
+      const dist = hkTrip.distance(p,dest);
       if(dist<.074)cancelTap();
       else{
         const scale=Math.min(1,dt*speed/dist);
-        d=move((floorTarget.x-p.x)*scale,(floorTarget.y-p.y)*scale);
+        d=move((dest.x-p.x)*scale,(dest.y-p.y)*scale);
         blockedFor=d<.001 ? blockedFor+dt:0;
         if(blockedFor>.135){
           cancelTap();
@@ -30559,7 +30575,7 @@ function hkWalk(root, s, events) {
     }
     if (route.length > 1 && hkTrip.distance(p, route[0]) < 0.05) route.shift();
     checkCorner();
-    const close = !corner && hkTrip.distance(p, goal) < (auto ? 0.804 : 1.325) && hkTrip.clear(plan, p, goal);
+    const close = trail ? trail.inspect(s,p,goal,plan) : !corner && hkTrip.distance(p, goal) < (auto ? 0.804 : 1.325) && hkTrip.clear(plan, p, goal);
     if (close !== near) {
       near = close;
       if (marker) marker.visible = !corner;
@@ -30645,6 +30661,7 @@ function hkWalk(root, s, events) {
     }
     if (plan.rig && !(storyWalk && plan.room==="stairs")) {
       center.yaw = look;
+      center.pitch = p.pitch;
       plan.rig(camera, center, fp, narrow, dt);
     }
     camera.updateMatrixWorld();
@@ -30678,11 +30695,12 @@ function hkWalk(root, s, events) {
     }
     ui.pin.hidden = !visible;
     if (corner) {
-      const text=corner==="turn"&&p.x>.84&&Math.cos(p.yaw)>0?"振り向く":"正面";
+      const reverse=trail ? trail.heading(s,p,plan)===Math.PI : corner==="turn"&&p.x>.84;
+      const text=reverse && Math.cos(p.yaw)>0 ? "振り向く" : "正面";
       if (ui.hint.textContent !== text) {
         ui.face.setAttribute("aria-label",text);
         ui.hint.textContent=text;
-        ui.arrow.style.transform=text==="正面"?"":"rotate(180deg)";
+        ui.arrow.style.transform=text==="振り向く"?"rotate(180deg)":"";
       }
       return;
     }
@@ -30730,7 +30748,10 @@ function hkWalk(root, s, events) {
     cutting = false;
     elapsed += dt;
     const travel = advance(dt);
-    if(reached()){events.passage();return;}
+    if(trail){
+      const event=trail.event(s,plan,p);
+      if(event!==null){events.passage(event);return;}
+    } else if(reached()){events.passage();return;}
     if (camera) {
       draw3D(dt, travel);
       // Adjust only the drawing buffer when a device is struggling.
@@ -36147,6 +36168,259 @@ const aquaQuest = (() => {
 
 ;
 "use strict";
+// A walk through the fictional museum. All decisions below use world
+// coordinates, including when the 2D map is used as the walking surface.
+const tnWalk = (() => {
+  const limit = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  let last;
+  function fresh(pass) {
+    const prev = last ?? pass?.layout;
+    const layout = prev == null ? Math.floor(Math.random() * 2) : 1 - prev;
+    return { ...tnTrip.initial(), layout };
+  }
+  function remember(s) {
+    last = s.layout;
+  }
+  const inspect = (s, p, goal, plan) =>
+    s.step !== 4 && s.step !== 6 && hkTrip.distance(p, goal) < 1.68 && hkTrip.clear(plan, p, goal);
+  const remaining = (s, plan) => plan.targets.slice(1, 4).filter((_, i) => !(s.found & (1 << i)));
+  function event(s, plan, p) {
+    if (s.step === 4 && Math.abs(p.x) < 2.36 && p.y >= 8.32) return "gate";
+    if (s.step === 6) {
+      for (let i = 0; i < 3; i++) {
+        const g = plan.pads[i];
+        if (!(s.found & (1 << i)) && Math.abs(p.x - g.x) <= g.w / 2 + 0.076 && Math.abs(p.y - g.y) <= g.d / 2)
+          return i;
+      }
+    }
+    return null;
+  }
+  function heading(s, p, plan) {
+    if (s.step === 5 && p.y > plan.targets[0].y + 1.7) return Math.PI;
+    if (s.step === 6 && remaining(s, plan).every((g) => g.y < p.y - 1.35)) return Math.PI;
+    return 0;
+  }
+  const labels = [
+    ["ヘルメットの並ぶ受付へ", "床をタップ・スティック・矢印キー"],
+    ["水の入口を探そう", "受付を回って、川に面したデッキへ"],
+    ["見学リフトへ", "銀色の扉と「↓」が目印"],
+    ["青い観察台を探そう", "点検のさくと案内板を見比べよう"],
+    ["貯留トンネルへ", "黄色い入口を通り抜けよう"],
+    ["測定リングを探そう", "大きな青い輪の下へ"],
+    ["３つの川のしるし", "番号のある台の前で光る床を踏もう"],
+    ["上りリフトへ", "地上に戻って模型で実験しよう"],
+    ["水の道の模型へ", "トンネルが見える実験台を探そう"],
+    ["東京の調節池を探そう", "地図のあるテーブルへ"],
+    ["先生に発見を伝えよう", "発表コーナーへ"],
+  ];
+  function clue(_, s, p, plan) {
+    let [title, note] = labels[s.step],
+      description = "";
+    if (s.step === 1 && p.x > 7) note = "川に沿って水の入口を探そう";
+    if (s.step === 2 && p.y > 8.6) note = "川沿いの「リフト」の表示を探そう";
+    if (s.step === 3) {
+      description = plan.targets[0].x < 0 ? "観察台は西、東側は点検中" : "観察台は東、西側は点検中";
+      if (Math.abs(p.x) > 5) note = "青く光る床と「観察台」の表示を探そう";
+    }
+    if (s.step === 5 && p.y > plan.targets[0].y + 1.7) note = "青い輪を通りすぎたよ。振り向いてみよう";
+    if (s.step === 6) {
+      title = tnTrip.rivers.map((r, i) => (s.found & (1 << i) ? "✓" : i + 1) + r).join("  ");
+      const left = remaining(s, plan);
+      const missed = left.filter((g) => p.y > g.y + 1.55);
+      if (missed.length === left.length) note = "通りすぎたよ。未発見の番号を探そう";
+      else if (missed.length) note = "手前にも印があるよ。順番は自由だよ";
+      description = left.map((g) => g.name + "は" + (g.x < 0 ? "西" : "東") + "側").join("、");
+    }
+    return { title, note, description };
+  }
+  function blocked(plan, x, y) {
+    const f = plan.fixtures.find(
+      (a) => Math.abs(x - a.x) < a.w / 2 + 0.46 && Math.abs(y - a.y) < a.d / 2 + 0.46,
+    );
+    if (f)
+      return f.type === "barrier"
+        ? "ここは点検中。リフト前で反対の通路を見よう。"
+        : "左右に通路があるよ。番号と床の光を見てみよう。";
+    if (plan.room === "shaft" && Math.hypot(x, y) < 6.7) return "手すりに沿って丸い通路を歩こう。";
+    return "";
+  }
+  // Only a short arc on the side the player actually tapped. Never pick
+  // a route to the other side of the shaft or around a display.
+  function target(hit, plan, p) {
+    if (!hit) return null;
+    const [l, r, b, t] = plan.bounds;
+    let x = limit(hit.x, l + 0.47, r - 0.47),
+      y = limit(hit.y, b + 0.47, t - 0.47);
+    if (plan.room === "shaft") {
+      const d = Math.hypot(x, y);
+      if (d < 4.9 || x * p.x + y * p.y < 0) return null;
+      const f = limit(d, 7.12, 10.4) / d;
+      x *= f;
+      y *= f;
+    }
+    if (plan.room === "tube" && Math.abs(x) > 1.73) x = Math.sign(x) * 1.65;
+    return { x, y };
+  }
+  function waypoint(plan, p, target) {
+    if (plan.room !== "shaft") return target;
+    const angle = Math.atan2(p.x, p.y);
+    const diff = Math.atan2(p.y * target.x - p.x * target.y, p.x * target.x + p.y * target.y);
+    if (Math.abs(diff) < 0.09) return target;
+    const u = 0.09 / Math.abs(diff),
+      a = angle + diff * u;
+    const r = Math.hypot(p.x, p.y) * (1 - u) + Math.hypot(target.x, target.y) * u;
+    return { x: r * Math.sin(a), y: r * Math.cos(a) };
+  }
+  // A constant, north-up default at the lift and on every new floor.
+  // Leave yaw in the player's hands when making turns or collecting stamps.
+  function camera(cam, p, room, narrow) {
+    const wide = limit((1.22 - cam.aspect) / 0.73, 0, 1);
+    const shaft = room === "shaft",
+      tube = room === "tube";
+    const angle = p.yaw,
+      dx = Math.sin(angle),
+      dy = Math.cos(angle);
+    const tilt = (p.pitch - { deck: 0.277, shaft: 0.201, tube: 0.128, lab: 0.29 }[room]) * 4.5;
+    const z = shaft ? 8.52 + wide * 1.64 : tube ? 5.13 + wide * 1.68 : 6.64 + wide * 1.94;
+    const x = shaft ? p.x * 0.817 : tube ? p.x * 0.61 : p.x,
+      y = shaft ? p.y * 0.817 : p.y;
+    const dist = shaft ? 2.21 : tube ? 5.59 + wide * 1.24 : 6.15 + wide * 1.94;
+    const aim = shaft ? 0.05 : tube ? 1.92 : 1.23;
+    let a = x - dx * dist,
+      h = z + tilt;
+    if (tube) {
+      const radius = Math.sqrt(Math.max(1, 5.72 ** 2 - (h - 5) ** 2));
+      a = limit(a, -radius, radius);
+    }
+    cam.position.set(a, p.z + h, -y + dy * dist);
+    cam.lookAt(x + dx * aim, p.z + 0.85, -y - dy * aim);
+  }
+  return { fresh, remember, event, inspect, heading, clue, blocked, target, waypoint, camera };
+})();
+// Fixtures and floor markings use the same coordinates as the collision
+// model, printed map and saved camera views. No overlay picks a branch.
+function tnWayfinding(k, stage, plan, s) {
+  const { base, motion } = stage;
+  const set = k.make(k.group(base));
+  const { b, glow, sign } = set;
+  const ink = "12334d",
+    cream = "fffbe4";
+  function tile(x, y, w, h, label, bg, accent = "baf6ff") {
+    b(x, y, 0.084, w + 0.1, h + 0.1, 0.023, ink);
+    glow(x, y, 0.108, w + 0.045, h + 0.045, 0.008, accent);
+    sign(x, y, 0.119, w, h, label, bg, cream).mesh.rotation.x = -Math.PI / 2;
+  }
+  function facade(x, y, z, w, text, color) {
+    b(x, y, z - 0.364, w + 0.09, 0.108, 0.736, ink);
+    if (room === "shaft") {
+      sign(x, y - 0.414, z + 0.08, w, 0.834, text, color, cream).mesh.rotation.x = -0.92;
+    } else sign(x, y - 0.062, z, w, 0.667, text, color, cream);
+    glow(x, y, z + 0.371, w + 0.095, 0.129, 0.045, "b7f2ff");
+  }
+  const { room, fixtures, targets } = plan;
+  if (room === "deck") {
+    tile(-1.61, -7.17, 3.194, 1.04, "← 見学受付", "15608a");
+    tile(-6.24, -3.09, 3, 0.88, "受付", "15608a");
+    // Both narrow passages around the counter are open.
+    tile(-1.65, 3.86, 1.16, 2.34, "↑", "087c9a");
+    tile(-10.72, 2.95, 1.15, 2.14, "↑", "087c9a");
+    tile(-4.29, 8.87, 3.83, 1.38, "水の入口", "006298");
+    tile(-1.08, 9.18, 2.12, 1.22, "リフト→", "18576b");
+    tile(2.56, 7.68, 4.26, 1.17, "見学リフト →", "18576b");
+    tile(11.91, 5.9, 3.05, 1.32, "↓ 地下へ", "18576b");
+    facade(-6.24, -1.46, 1.65, 5.24, "↖　水の入口　↗", "096998");
+  } else if (room === "shaft") {
+    const f = fixtures[0],
+      west = targets[0].x < 0;
+    for (let i = -2; i <= 2; i++) {
+      const y = f.y + i * 1.22;
+      b(f.x, y, 0.078, 0.39, 0.29, 0.115, ink);
+      b(f.x, y, 0.19, 0.14, 0.154, 1.12, "e45529");
+      glow(f.x, y, 1.32, 0.18, 0.18, 0.15, "ffd254");
+    }
+    for (let i = -10; i <= 10; i++)
+      for (const z of [0.45, 1.02])
+        b(f.x, f.y + i * 0.264, z, 0.18, 0.262, 0.192, i % 2 ? "fffce7" : "e95127");
+    for (let side of [-1, 1])
+      sign(f.x + side * 0.116, f.y, 1.5, 2.6, 0.74, "点検中", "982f21", cream, (side * Math.PI) / 2);
+    const a = west ? -1 : 1;
+    for (const t of [-1, 1]) {
+      const open = t === a;
+      b(t * 1.4, -6.08, 0.048, 0.113, 0.141, 2.026, ink);
+      facade(
+        t * 1.4,
+        -6.11,
+        1.674,
+        2.716,
+        open ? (west ? "← 観察台" : "観察台 →") : "× 点検中",
+        open ? "005e98" : "a43427",
+      );
+    }
+    tile(2.69 * a, -8.12, 1.99, 1.03, west ? "←" : "→", "076cab");
+    tile(a * 8.45, 1.14, 2.04, 1.77, "観察台", "005ea1", "4effff");
+    for (let t of [-1, 1]) tile(t * 5.94, 6.22, 2.32, 1.04, t < 0 ? "入口 ↗" : "↖ 入口", "865219", "ffcb44");
+    tile(0, 9.07, 3.76, 1.32, "トンネル入口", "845420", "ffd34c");
+  } else if (room === "tube") {
+    tile(0, -13.805, 3.38, 1.25, "測定リング", "0c738d", "54deff");
+    tile(0.608, 21.36, 3.05, 1.17, "↑ 地上へ", "12646d");
+    for (const { x, y, i, w, d } of fixtures) {
+      const g = targets[i + 1],
+        col = tnTrip.lights[i],
+        bg = tnTrip.colors[i].slice(1);
+      // Scale models of the river inlet split each approach into two lanes.
+      b(x, y, 0.074, w, d, 0.157, ink);
+      b(x, y, 0.23, w - 0.09, d - 0.08, 0.602, bg);
+      b(x, y, 0.836, w, d, 0.128, ink);
+      for (const a of [-1, 1]) {
+        glow(x + a * 0.386, y, 0.26, 0.063, d - 0.058, 0.061, col);
+        b(x + a * 0.407, y, 0.962, 0.113, d, 0.151, "afcede");
+        b(x + a * 0.333, y + 0.232, 1.04, 0.097, 0.23, 0.588, ink);
+      }
+      for (let j = -2; j <= 2; j++)
+        glow(x, y + j * 0.228, 0.972, 0.664, 0.216, 0.043, j % 2 ? col : "77c7e5");
+      b(x, y + 0.22, 1.398, 1.92, 0.142, 0.852, ink);
+      for (const a of [-1, 1]) {
+        const left = a * g.x > 0,
+          num = "" + (i + 1);
+        const yaw = a < 0 ? 0 : Math.PI;
+        sign(x, y + 0.22 + a * 0.08, 2.014, 1.832, 0.391, tnTrip.rivers[i], bg, cream, yaw);
+        sign(x, y + 0.22 + a * 0.08, 1.628, 1.815, 0.359, left ? "←  " + num : num + "  →", ink, cream, yaw);
+        sign(x, y + a * 0.614, 0.558, 0.827, 0.463, num, ink, cream, a < 0 ? 0 : Math.PI);
+      }
+      glow(x, y + 0.22, 2.258, 1.951, 0.185, 0.045, col);
+      const px = plan.pads[i].x;
+      b(px, g.y, 0.081, plan.pads[i].w, plan.pads[i].d, 0.032, ink);
+      const pad = k.group(base, px, g.y),
+        done = k.group(base, px, g.y);
+      for (const [n, group] of [pad, done].entries()) {
+        const m = k.make(group),
+          lit = n ? "70f5b3" : col;
+        for (const r of [-1, 1]) {
+          m.glow(r * 0.567, 0, 0.116, 0.079, 2.266, 0.024, lit);
+          for (let j = -2; j <= 2; j++) m.glow(j * 0.202, r * 0.983, 0.116, 0.151, 0.223, 0.031, lit);
+        }
+        m.sign(0, 0, 0.128, 1.02, 1.54, n ? "✓" : String(i + 1), n ? "006851" : bg, cream).mesh.rotation.x =
+          -Math.PI / 2;
+        m.flush(false);
+      }
+      motion.push(() => {
+        done.visible = !!(s.found & (1 << i));
+        pad.visible = !done.visible;
+      });
+    }
+  } else {
+    tile(0, -3.12, 3.77, 1.26, "水の道の模型", "115c81");
+    tile(-6.62, 2.98, 3.45, 1.072, "発表コーナー", "186554");
+    tile(7.14, 3.07, 3.692, 1.062, "東京の地図", "155788");
+    tile(4.13, 3.28, 2.083, 1.12, "← 発表", "186554");
+    tile(-4.56, -2.79, 2.47, 1.245, "↖ 発表", "186554");
+    tile(4.56, -2.79, 2.47, 1.245, "地図 ↗", "155788");
+  }
+  set.flush(false);
+}
+
+;
+"use strict";
 // Rotate a row of cuboids in one draw call. Tunnels lie along north;
 // shaft rings turn about the vertical. World coordinates are in metres.
 function tnSolids(k, owner) {
@@ -36353,7 +36627,7 @@ function tnAvatars(k, plan, s) {
   let last = null;
   function pose(t, p, d, stride, phase, dt, fp, cam) {
     t = reduced.matches ? 1.26 : t;
-    const eye = fp || Math.hypot(cam.position.x - p.x, cam.position.z + p.y) < 1.621;
+    const eye = fp || Math.hypot(cam.position.x-p.x,cam.position.y-p.z-1.32,cam.position.z+p.y) < 1.621;
     f.avatar.position.set(p.x, p.z, -p.y);
     f.avatar.rotation.y = Math.PI - p.face;
     f.pose(t, phase, stride, eye, true);
@@ -36822,27 +37096,34 @@ function tnShaft(k, plan, s, renderer, sun) {
     ring(a, 7.496, -3.291, arcLen(7.611, 64) * 1.42, 6.19, 0.86, "20415a");
     ring(a, 8.481, 48.17, arcLen(8.46, 64) * 1.65, 7.146, 1.056, "19314a");
   }
+  // Cut away overhead structures only for the high walking view.
+  arch.flush();
+  const overhead = group(base);
+  const upper = tnSolids(k, overhead);
+  motion.push((t, p, camera) => {
+    overhead.visible = camera.position.y < 5.43;
+  });
   // Spiralling maintenance walk well above the path, built from landings.
   for (let i = 0; i < 249; i++) {
     const a = (i * tau) / 125 + 0.544,
       h = 5.551 + 0.143 * i;
-    ring(a, 10.262, h, 0.569, 1.664, 0.142, "526978");
-    ring(a, 9.37, h, 0.557, 0.135, 0.178, i % 8 < 4 ? "c68230" : "f1b842");
-    ring(a, 9.359, h + 1.09, 0.525, 0.072, 0.087, "ffd06a");
-    ring(a, 9.356, h + 0.544, 0.065, 0.092, 1.171, "f6a13c");
-    if (i % 6 === 0) ring(a, 9.452, h - 0.164, 0.481, 0.084, 0.112, "fff1c5", true);
+    upper.ring(a, 10.262, h, 0.569, 1.664, 0.142, "526978");
+    upper.ring(a, 9.37, h, 0.557, 0.135, 0.178, i % 8 < 4 ? "c68230" : "f1b842");
+    upper.ring(a, 9.359, h + 1.09, 0.525, 0.072, 0.087, "ffd06a");
+    upper.ring(a, 9.356, h + 0.544, 0.065, 0.092, 1.171, "f6a13c");
+    if (i % 6 === 0) upper.ring(a, 9.452, h - 0.164, 0.481, 0.084, 0.112, "fff1c5", true);
   }
   // Three independent cable trays. Only the enclosed gallery is walkable.
   for (let j = 0; j < 3; j++) {
     const a = [0.942, 3.891, 5.861][j];
     for (let i = -2; i <= 2; i++)
-      ring(a + i * 0.021, 11.4, 22.3, 0.179, 0.22, 52, i === 1 ? "dc892a" : "123b57");
-    for (let i = 0; i < 11; i++) ring(a, 11.21, 4.03 * i, 1.207, 0.221, 0.143, "648797");
+      upper.ring(a + i * 0.021, 11.4, 22.3, 0.179, 0.22, 52, i === 1 ? "dc892a" : "123b57");
+    for (let i = 0; i < 11; i++) upper.ring(a, 11.21, 4.03 * i, 1.207, 0.221, 0.143, "648797");
   }
-  arch.flush();
+  upper.flush();
   // Concentric rings at the surface, seen looking up the nearly 50 m shaft.
   for (let z of [-3.217, 6.223, 16.224, 26.224, 36.224, 46.224, 49.771]) {
-    tnCircle(k, base, {
+    tnCircle(k, z > 0 ? overhead : base, {
       axis: "shaft",
       distance: z,
       radius: z < 0 ? 5.63 : 8.778,
@@ -36897,7 +37178,7 @@ function tnShaft(k, plan, s, renderer, sun) {
     for (const a of [-1.623, 0.264, 2.716]) {
       const y = 10.694 * Math.cos(a),
         x = 10.694 * Math.sin(a),
-        plate = k.make(group(base, x, y, 49.753 - level, -a));
+        plate = k.make(group(overhead, x, y, 49.753 - level, -a));
       plate.b(0, 0, -1.096, 5.227, 0.146, 2.091, "1a3449");
       plate.sign(0, -0.091, -0.064, 5.155, 2.072, level ? "−" + level + " m" : "地上", "1d435a", "paper");
       plate.flush(false);
@@ -36930,7 +37211,8 @@ function tnShaft(k, plan, s, renderer, sun) {
   const cabin = unit(0, -11.754, 6.145, 1.763, 4.691, Math.PI);
   tnDoor(cabin, 0, 0.245, 0, "見学リフト", "地上から到着", "↓");
   cabin.flush(false);
-  const desk = unit(-6.451, 1.184, 1.121, 1.893, 2.571, -Math.PI * 0.5);
+  const side = Math.sign(plan.targets[0].x);
+  const desk = unit(side * 6.451, 1.184, 1.121, 1.893, 2.571, side * Math.PI * 0.5);
   desk.b(0, 0, 0.082, 1.571, 0.631, 1.036, "16608c");
   desk.b(0, 0, 1.086, 1.633, 0.657, 0.19, "ffb641");
   desk.b(0, 0.19, 1.277, 1.522, 0.184, 0.681, "0d2b46");
@@ -36940,7 +37222,7 @@ function tnShaft(k, plan, s, renderer, sun) {
   for (const [a, color, theme, txt] of [
     [0.88, "196675", "立　坑", "たてこう"],
     [-0.94, "b85229", "深さ", "約 50 m"],
-    [-2.45, "176486", "観察台", "青のしるし"],
+    [2.45 * side, "176486", "観察台", "青のしるし"],
   ]) {
     const g = group(base, 10.674 * Math.sin(a), 10.674 * Math.cos(a), 0, -a);
     const m = k.make(g);
@@ -36949,7 +37231,7 @@ function tnShaft(k, plan, s, renderer, sun) {
     m.sign(0, -0.167, 2.294, 3.617, 1.781, txt, "102944", "yellow");
     m.flush(false);
   }
-  stage.light(-7.919, 0.338, 4.272, 0x6adaff, 27.02, 12.207);
+  stage.light(7.919 * side, 0.338, 4.272, 0x6adaff, 27.02, 12.207);
   stage.light(0.216, 8.493, 4.647, 0xffb250, 25.527, 10.788);
   stage.light(0.739, -8.664, 3.845, 0xafe1ff, 17.903, 9.77);
   flush(false);
@@ -37121,6 +37403,7 @@ function tnTube(k, plan, s, renderer, sun) {
   board.b(0, 0, 4.595, 5.122, 0.259, 1.097, "164162");
   for (let i of [-1, 1]) board.b(i * 2.207, 0, 5.688, 0.093, 0.096, 4.45, "1b2b38");
   board.flush(false);
+  motion.push((t,p,cam)=>{ if(cam.position.y>4.55 && Math.abs(p.y+13.805)<6.21)board.g.visible=false; });
   for (let j = 0; j < 3; j++) {
     const t = plan.targets[j + 1],
       side = Math.sign(t.x),
@@ -37204,12 +37487,15 @@ function tnLab(k, plan, s, renderer, sun) {
   tnDay(k);
   tnSkyline(k, base);
   aqTileFloor(k, stage, 28.144, 22.976, -1.016, 1);
-  // Timber trusses and clerestories.
+  // Cut away the ceiling for the elevated walking view.
+  const ceiling=group(base),roof=k.make(ceiling);
+  motion.push((t,p,cam)=>{ceiling.visible=cam.position.y<6.52;});
   for (let x = -12; x <= 12; x += 3) {
-    b(x, -1.07, 7.102, 0.258, 23.522, 0.457, "a16238");
-    for (let j = 0; j < 3; j++) glow(x, -8.12 + j * 7.34, 7.027, 0.166, 4.476, 0.092, "fff5d9");
+    roof.b(x, -1.07, 7.102, 0.258, 23.522, 0.457, "a16238");
+    for (let j = 0; j < 3; j++) roof.glow(x, -8.12 + j * 7.34, 7.027, 0.166, 4.476, 0.092, "fff5d9");
   }
-  b(0, -1.01, 7.522, 28.253, 23.272, 0.242, "f5ddbd");
+  roof.b(0, -1.01, 7.522, 28.253, 23.272, 0.242, "f5ddbd");
+  roof.flush(false);
   for (let side of [-1, 1]) {
     const west = unit(side * 13.792, -1.041, 0.413, 23.237, 8.016, (-side * Math.PI) / 2);
     west.b(0, 0, 0.047, 22.636, 0.328, 7.468, "e5c394");
@@ -37931,6 +38217,7 @@ const tnAtlas = (() => {
       dy =
         h * 0.5 +
         (tube && flat ? clamp(p.y, y0 + (h * 0.417) / sy, y1 - (h * 0.417) / sy) : (y0 + y1) * 0.5) * sy;
+    if (flat) plan.unproject = (a, b) => ({ x: (w * a - dx) / sx, y: (dy - h * b) / sy });
     const X = (x) => dx + x * sx,
       Y = (y) => dy - y * sy;
     const rect = (x, y, a, b, color, r = 0) => {
@@ -38007,6 +38294,19 @@ const tnAtlas = (() => {
     plan.blocks.forEach(([x, z, y, b], i) => {
       const a = z - x,
         d = b - y;
+      const fixture = plan.fixtures.find(
+        (f) => Math.abs(f.x - x - a / 2) < 0.001 && Math.abs(f.y - y - d / 2) < 0.001,
+      );
+      if (fixture) {
+        const f = fixture,
+          block = f.type === "barrier";
+        box(x, y, a, d, block ? "#be4018" : ink);
+        if (block) {
+          for (let k = 0; k < 5; k++) box(x - 0.09, y + (k * d) / 5, a + 0.18, 0.364, "#fff6c8");
+          if (!mini) text(X(f.x), Y(f.y), "×", 38, "#a82d12");
+        } else box(x + 0.04, y + 0.12, a - 0.08, 0.17, tnTrip.colors[f.i]);
+        return;
+      }
       box(x, y - 0.102, a, d, "#44687b", 3);
       const trees = j === 0 && [3, 5, 7, 8, 9, 10].includes(i);
       box(x, y + 0.118, a, d, trees ? "#7dc7a0" : i % 3 ? "#79a6c4" : "#5b93aa", 4);
@@ -38023,47 +38323,52 @@ const tnAtlas = (() => {
         if (!mini) box(x + 0.253, y + d - 0.63, a - 0.511, 0.46, i === 0 ? gold : "#c9e4dc");
       }
     });
-    if (route.length) {
-      c.lineJoin = c.lineCap = "round";
-      for (const [size, col] of [
-        [mini ? 16 : 14, ink],
-        [mini ? 9 : 8, gold],
-      ]) {
-        c.lineWidth = size * u;
-        c.strokeStyle = col;
-        c.beginPath();
-        c.moveTo(X(p.x), Y(p.y));
-        route.forEach((g) => c.lineTo(X(g.x), Y(g.y)));
-        c.stroke();
-      }
-    }
+    if (!mini)
+      plan.pads.forEach((pad, i) => {
+        box(
+          pad.x - pad.w / 2,
+          pad.y - pad.d / 2,
+          pad.w,
+          pad.d,
+          s.found & (1 << i) ? "#48dfbd" : tnTrip.colors[i],
+          3,
+        );
+      });
     plan.targets.forEach((g, i) => {
-      const x = X(g.x),
+      const x = X(tube && plan.pads[i - 1] ? plan.pads[i - 1].x : g.x),
         y = Y(g.y),
-        active = g.key === goal.key;
+        active = tube && i > 0 && i < 4 && !(s.found & (1 << (i - 1)));
       const done = tube && i > 0 && i < 4 ? !!((s.found >> (i - 1)) & 1) : i < tnTrip.seq(s);
       const r = (mini ? (active ? 21 : 14) : active ? 19 : 16) * u;
       disk(x, y, r + 4 * u, ink);
-      disk(x, y, r, active ? gold : done ? "#62ecd1" : "#e5f0f9");
+      disk(x, y, r, active ? tnTrip.colors[i - 1] : done ? "#62ecd1" : j === 1 && !i ? "#54d8ff" : "#e5f0f9");
       if (!mini || tube)
-        text(x, y, done ? "✓" : tube && i > 0 && i < 4 ? i : active ? "！" : "•", mini ? 21 : 22, ink);
+        text(x, y, done ? "✓" : tube && i > 0 && i < 4 ? i : "•", mini ? 21 : 22, active ? "white" : ink);
       if (mini) return;
-      const wide = (g.name.length * 22 + 32) * u;
+      const fontSize = flat ? Math.max(22, Math.min(36, 14 / u)) : tube ? 30 : 25;
+      const wide = (g.name.length * fontSize + 32) * u;
       const nx = clamp(
-        tube ? x + (i === 2 || i === 4 ? 1 : -1) * (wide * 0.5 + 44 * u) : x,
+        tube ? x + (g.x > 0 ? 1 : -1) * (wide * 0.5 + 44 * u) : x,
         wide * 0.5 + 6 * u,
         w - wide * 0.5 - 6 * u,
       );
       const ny = tube ? y : j === 1 && i === 0 ? y + 49 * u : y + (g.y > 5 ? -1 : 1) * 46 * u;
       line([x, y], [nx, ny], ink, 3);
-      rect(nx - wide * 0.5, ny - 19 * u, wide, 38 * u, active ? "#ffd15b" : ink, 7 * u);
-      text(nx, ny, g.name, 22, active ? ink : "#fff");
+      rect(
+        nx - wide * 0.5,
+        ny - ((fontSize + 14) * u) / 2,
+        wide,
+        (fontSize + 14) * u,
+        active ? tnTrip.colors[i - 1] : ink,
+        7 * u,
+      );
+      text(nx, ny, g.name, fontSize, "#fff");
     });
     const x = X(p.x),
       y = Y(p.y);
     c.save();
     c.translate(x, y);
-    c.rotate(p.yaw);
+    c.rotate(flat ? (p.face ?? p.yaw) : p.yaw);
     const size = (mini ? 1.19 : 1.06) * u;
     c.scale(size, size);
     c.beginPath();
@@ -38317,7 +38622,7 @@ const tnEx = (() => {
     );
   }
 
-  function look(ui) {
+  function look(ui,{layout=0}={}) {
     const { show, kicker, btn, split, quote, note, next, stage } = ui;
     show(
       "立坑の観察台",
@@ -38342,16 +38647,16 @@ const tnEx = (() => {
         function build(T, r) {
           const { k, scene, sun } = lightbox(T),
             cam = new T.PerspectiveCamera(74, 960 / 704, 0.048, 160),
-            s = { ...tnTrip.initial(), step: 3 };
+            s = { ...tnTrip.initial(), step: 3,layout };
           const plan = tnTrip.plan(s),
             world = tnShaft(k, plan, s, r, sun);
-          const p = { x: -7.536, y: 1.12, z: 0.079, face: Math.PI / 2, yaw: Math.PI / 2 };
+          const p = { x: layout?7.536:-7.536, y: 1.12, z: 0.079, face: Math.PI / 2, yaw: Math.PI / 2 };
           cam.position.set(p.x, 2.39, -p.y);
           return {
             draw(t) {
               const pitch = (a * Math.PI) / 180;
               cam.lookAt(
-                cam.position.x + Math.cos(pitch),
+                cam.position.x + (layout?-1:1)*Math.cos(pitch),
                 cam.position.y + Math.sin(pitch),
                 cam.position.z + 0.031,
               );
@@ -38434,19 +38739,6 @@ const tnEx = (() => {
         sync();
         return pl.release;
       },
-    );
-  }
-  function gate({ show, split, photo, kicker, note, next }) {
-    show(
-      "トンネル入口",
-      split(
-        photo("tube", "水をためるトンネル　／　見学時のイメージ"),
-        kicker("水の道　３　／　地下約50 m") +
-          "<h3>水のないトンネルを歩こう</h3><p>本物のトンネルは、川の水を一時的にためる場所。ここからは、歩いて見学できるようにした架空の通路だよ。</p>" +
-          note("実際の施設には、許可なく入らないでね。見学中は水を流さず、地上に戻って模型で実験します。") +
-          next("advance", "トンネルへ入る"),
-      ),
-      "tnGate",
     );
   }
   // An impulse and its reflections. The delays are for the game, not a
@@ -38666,12 +38958,9 @@ const tnEx = (() => {
       },
     );
   }
-  function river({ show, photo, split, kicker, quote, next, stamp, note }, s, i, seen = false) {
+  function river({ show, photo, split, kicker, quote, next, stamp, note }, s, i) {
     const n = tnTrip.count(s),
       line = ["tnKanda", "tnZen", "tnMyo"][i];
-    if (!seen)
-      return show(rivers[i] + "のしるし　" + (n+1) + " / 3",
-        situations.riverStamp(i, s.found, line), line, null, "hkTight");
     show(
       rivers[i] + "のしるし",
       split(
@@ -38983,7 +39272,7 @@ const tnEx = (() => {
       },
     );
   }
-  return { lightbox, flowDiagram, helmet, weir, look, gate, measure, river, model, history, report, notes };
+  return { lightbox, flowDiagram, helmet, weir, look, measure, river, model, history, report, notes };
 })();
 
 ;
@@ -39326,7 +39615,7 @@ const tnCamera = (() => {
     const fallback = () => {
       const next = canvas.cloneNode(false),
         goal = plan.goal();
-      tnAtlas.paint(next, plan, p, goal, hkTrip.path(plan, p, goal), { full: true, flat: true, s: v });
+      tnAtlas.paint(next, plan, p, goal, [], { full: true, flat: true, s: v });
       next.dataset.photo = "map";
       return next;
     };
@@ -39656,24 +39945,15 @@ const tunnelQuest = (() => {
     visiting = false;
   const chapter = {
     ...tnTrip,
-    arrivalYaw(s) {
-      return [0, 0, 0, Math.PI / 2, 0, 0, [-1.51, 1.51, -1.51][s.branch], 0, 0, 0, 0][s.step];
-    },
-    onMove(s, p, _, auto) {
-      if (auto || s.step !== 6) return;
-      const i = tnTrip.stops[2].slice(1, 4).findIndex((g) => hkTrip.distance(p, g) < 1.28);
-      if (i < 0 || i === s.branch || s.found & (1 << i)) return;
-      s.branch = i;
-      world.refresh();
-      update();
-      tip("「調べる」で" + rivers[i] + "をかんさつ。");
-    },
+    trail: tnWalk,
     paint: tnAtlas.paint,
     actors: tnAvatars,
     trace() {},
     signsOnly: () => false,
     space(k, plan, s, r, sun) {
-      return [tnDeck, tnShaft, tnTube, tnLab][index(s)](k, plan, s, r, sun);
+      const stage = [tnDeck, tnShaft, tnTube, tnLab][index(s)](k, plan, s, r, sun);
+      tnWayfinding(k, stage, plan, s);
+      return stage;
     },
     audio: () => walkingAudio(false, false),
   };
@@ -39788,7 +40068,7 @@ const tunnelQuest = (() => {
               note(s.step + 1 + " / 11　" + focus(s)) +
               next("continue", "記録した場所へ") +
               btn("restart", "見学を最初からやり直す", "hkLink")
-            : `<h3>道路の下に、川の水が入る？</h3><p>見学リフトを降りると、そこには巨大な空洞が。ポトと一緒にトンネルを探検し、水の行き先を模型で確かめよう。</p>` +
+            : `<h3>道路の下に、川の水が入る？</h3><p>見学リフトを降りると、そこには巨大な空洞が。ポトと看板を探して歩こう。地下では３つの川の光る床を踏むと、手帳にしるしが残るよ。</p>` +
               next("start", "見学館で歩き始める")) +
           (data.pass
             ? `<div class="hkTwo">${btn("tour", "場所を選んで再訪") + btn("summary", "調査の記録")}</div>`
@@ -39805,6 +40085,7 @@ const tunnelQuest = (() => {
     if (fresh) data.run = fresh;
     visiting = !!visit;
     s = visit || data.run;
+    if (!visiting) tnWalk.remember(s);
     screenBox.innerHTML = hkWalkHUD("地下50ｍの水の道", "tnView");
     root = $(".tnView");
     root.addEventListener("click", input);
@@ -39813,6 +40094,7 @@ const tunnelQuest = (() => {
       save,
       tip,
       action: atSpot,
+      passage,
       open: dispatch,
       flat: forceFlat || data.flat,
       arrival() {
@@ -39831,19 +40113,19 @@ const tunnelQuest = (() => {
     world.save();
     update();
     music();
-    if (!visit && !fresh) tip("記録した場所から再開しました。");
     if (world.flat && !data.flat) tip("この端末では地図で歩きます。右上の「？」で操作を確認できます。");
     say((fresh ? "tnSafety " : visit ? "tnGoBack " : "") + cues[s.step]);
   }
   function tip(msg) {
     if (!root) return;
     const el = root.querySelector(".hkTip");
+    if (!el.hidden && el.textContent === msg) return;
     el.textContent = msg;
     el.hidden = false;
     clearTimeout(tipTimer);
     tipTimer = setTimeout(() => {
       el.hidden = true;
-    }, 3380);
+    }, 1820);
   }
 
   function update() {
@@ -39865,27 +40147,38 @@ const tunnelQuest = (() => {
     say([extra, cues[s.step]].filter(Boolean).join(" "));
   }
 
+  function passage(key) {
+    if (key === "gate") return advance();
+    if (s.step !== 6 || s.found & (1 << key)) return;
+    s.found |= 1 << key;
+    data.unlocked |= 1 << key;
+    s.visited.push(key);
+    if (s.found === 7) s.step = 7;
+    else s.branch = tnTrip.nextUnset(s.found);
+    // Change the exhibit lights and notebook without interrupting the stride.
+    world.refresh(true, true);
+    world.save();
+    update();
+    tip("✓ " + rivers[key] + "　" + count(s) + " / 3");
+    say(["tnKanda", "tnZen", "tnMyo"][key] + (s.step === 7 ? " tnThree" : ""));
+  }
   function map(planMode = false) {
     const { p, plan, goal, route, near } = world.snap(),
       resume = bookmarkWalkLine();
     const riverButtons =
-      s.step === 6
+      plan.room === "tube" && s.step >= 6
         ? `<div class="hkStack tnBranches">${rivers
-            .map((n, i) => {
-              const done = !!(s.found & (1 << i));
-              return btn(
-                "select" + i,
-                stamp(i, done) + n + (done ? "　発見済み" : "へ"),
-                "",
-                "aria-pressed='" + (s.branch === i) + "'",
-              );
-            })
+            .map((n, i) =>
+              s.found & (1 << i)
+                ? btn("select" + i, stamp(i, true) + n + "　記録を読む")
+                : '<div class="tnMissing">' + stamp(i) + n + "　未発見</div>",
+            )
             .join("")}</div>`
         : "";
     show(
       "見学案内図　" + name(s),
       split(
-        `<div class="hkAtlas"><canvas width="920" height="648" aria-label="現在地と${goal.name}"></canvas><div class="hkLegend"><span>▲ 現在地</span>北が上　<b>● 目印</b></div></div>`,
+        `<div class="hkAtlas"><canvas width="920" height="648" aria-label="現在地と見学通路"></canvas><div class="hkLegend"><span>▲ 現在地</span>北が上　<b>✓ 発見済み</b></div></div>`,
         kicker("水の道見学館　／　見学用の地図") +
           `<h3>${s.step + 1}. ${focus(s)}</h3>` +
           note(hints[s.step]) +
@@ -39893,8 +40186,8 @@ const tunnelQuest = (() => {
           (planMode && s.step !== 6
             ? `<ol class="tnRoad">${label.map((n, i) => `<li class="${s.step === i ? "here" : ""}">${s.step > i ? "✓" : i + 1}　${n}</li>`).join("")}</ol>`
             : "") +
-          next("go", near ? "調べる" : goal.name + "まで案内") +
-          btn("back", "自分で歩く"),
+          (near ? next("go", "調べる") : "") +
+          btn("back", "歩く画面に戻る"),
       ),
       false,
       (el) => {
@@ -39907,8 +40200,8 @@ const tunnelQuest = (() => {
     show(
       "見学をひと休み",
       `<div class="hkStack">${kicker(name(s) + "　／　" + focus(s))}
- <div class="hkTwo">${btn("plan", icon("map", 22) + "案内図と予定") + btn("lines", icon("voice", 21) + "会話の記録") + btn("photo", icon("camera", 20) + "写真を撮る") + btn("album", "写真を見返す") + btn("reset", "この階の入口へ") + btn(visiting ? "tour" : "guide", visiting ? "別の場所へ" : "歩き方を聞く")}</div>
- ${note("左下の丸、矢印・WASDで歩けます。黄色いボタンで案内や調べる操作。" + (world.flat ? "地図の上が北です。" : "ドラッグで見回す　Q・Eで向きを変える　Vで目線　") + "Mで地図　スペースで操作")}
+ <div class="hkTwo">${btn("plan", icon("map", 22) + "案内図と予定") + btn("lines", icon("voice", 21) + "会話の記録") + btn("photo", icon("camera", 20) + "写真を撮る") + btn("album", "写真を見返す") + btn("reset", "この階の入口へ") + btn(visiting ? "tour" : "guide", visiting ? "別の場所へ" : "歩き方を見る")}</div>
+ ${note("左下の丸、矢印・WASDで歩けます。床のタップでも移動。展示に近づくと「調べる」が出ます。" + (world.flat ? "地図の上が北です。" : "ドラッグで見回す　Q・Eで向きを変える　Vで目線　") + "Mで地図　スペースで操作")}
  <details><summary>音量・字幕・画質と歩き方</summary>${landscapeSettings()}${world.flat ? "" : hkQuality.button()}${btn("flat", world.flat ? "３Ｄで歩く" : "地図で歩く", "hkWideButton")}</details>
  <div class="hkTwo">${btn(visiting ? "intro" : "home", visiting ? "再訪を終える" : "記録してタイトルへ") + next("back", "続ける")}</div>
  <small>${visiting ? "再訪中は写真だけを記録。途中の見学記録は残ります。" : notebook.persistent ? "防災手帳に自動で記録します。" : "この環境では、閉じると記録が消えます。"}</small></div>`,
@@ -39926,9 +40219,9 @@ const tunnelQuest = (() => {
     say(id, true);
   }
   function lines() {
-    const list = [
-      ...new Set([...dialogueHistory, "tnHelp", cues[s.step]].flatMap((v) => v.split(" "))),
-    ].filter((k) => k.startsWith("tn") && window.riverVoices[k]);
+    const list = [...new Set([...dialogueHistory, cues[s.step]].flatMap((v) => v.split(" ")))].filter(
+      (k) => k !== "tnHelp" && k.startsWith("tn") && window.riverVoices[k],
+    );
     show(
       "会話の記録",
       `<div class="hkStack">${btn("back", "歩く画面へ")}${list
@@ -39979,13 +40272,9 @@ const tunnelQuest = (() => {
       case 7:
         return tnLift.open(ui, s, s.step === 7);
       case 3:
-        return tnEx.look(ui);
-      case 4:
-        return tnEx.gate(ui);
+        return tnEx.look(ui, s);
       case 5:
         return tnEx.measure(ui, s);
-      case 6:
-        return tnEx.river(ui, s, s.branch);
       case 8:
         return tnEx.model(ui, true);
       case 9:
@@ -40009,7 +40298,7 @@ const tunnelQuest = (() => {
     if (key === "back") return dismiss();
     if (key === "home") return home();
     if (key === "intro") return intro();
-    if (key === "start") return begin(initial());
+    if (key === "start") return begin(tnWalk.fresh(data.pass));
     if (key === "restart")
       return show(
         "見学をやり直す",
@@ -40029,6 +40318,7 @@ const tunnelQuest = (() => {
         step,
         found: step === 8 ? 7 : 0,
         cap: data.pass.cap,
+        layout: data.pass.layout,
         visited: step === 8 ? [...data.pass.visited] : [],
       });
     }
@@ -40039,7 +40329,11 @@ const tunnelQuest = (() => {
     if (key === "card") return tnCamera.card(ui, data);
     if (key === "summary") return tnCamera.summary(ui, data);
     if (key === "lines") return lines();
-    if (key === "guide") return listen("tnHelp");
+    if (key === "guide")
+      return show(
+        "歩き方",
+        `<div class="hkStack"><h3>見たい場所まで歩こう</h3>${note("床をタップするか、左下の丸・矢印キーで歩きます。画面をなぞると見回せます。")}${note("展示の前では「調べる」。トンネルでは３つの川の光る床に乗ると記録できます。地図の✓で見つけた川を確認しよう。")}${next("back", "歩く画面へ")}</div>`,
+      );
     if (key.startsWith("listen-")) return listen(key.slice(7));
     if (key === "map" || key === "plan") return map(key === "plan");
     if (key === "eye") return world.change();
@@ -40065,28 +40359,10 @@ const tunnelQuest = (() => {
     }
     if (key.startsWith("select")) {
       const i = +key.at(-1);
-      if (s.found & (1 << i)) return tnEx.river(ui, s, i, true);
-      dismiss();
-      s.branch = i;
-      world.refresh();
-      world.save();
-      return world.go();
+      if (s.found & (1 << i)) return tnEx.river(ui, s, i);
+      return;
     }
-    if (key === "advance" || key === "ascend")
-      return advance(s.step === 0 ? "tnBot" : s.step === 4 ? "tnInside" : "");
-    if (key === "collect") {
-      const i = s.branch;
-      s.found |= 1 << i;
-      data.unlocked |= 1 << i;
-      s.visited.push(i);
-      if (s.found === 7) return advance("tnThree tnCapacity");
-      s.branch = tnTrip.nextUnset(s.found);
-      dismiss();
-      world.refresh();
-      update();
-      world.save();
-      return say(count(s) === 1 ? "tnFound" : "tnTwo");
-    }
+    if (key === "advance" || key === "ascend") return advance(s.step === 0 ? "tnBot" : "");
     if (key === "model") return tnEx.model(ui, false);
     if (key === "record") {
       data.practice = true;
@@ -41911,31 +42187,7 @@ const situations = (() => {
       '<small class="lookCaption">練習です。実際には送信されません。</small>',
     );
   }
-  function riverStamp(i, found, cue) {
-    const { rivers, colors, lights } = tnTrip;
-    const reading = ["かんだがわ", "ぜんぷくじがわ", "みょうしょうじがわ"][i];
-    const image = photo("tn" + i, rivers[i]+"の展示、手前のしるしは"+(i+1)+"番");
-    const record = rivers.map((name,j) => {
-      const done = !!(found & (1 << j));
-      const bars = Array.from({length:13}, (_,n)=>{
-        // Same motif as the illuminated totem on the wall in the 3D tunnel.
-        const h = Math.round(4 + Math.pow(Math.sin((n + j*2)*0.38),2)*13);
-        return '<rect x="'+(n*4+2)+'" y="'+(19-h)+'" width="3" height="'+h+'"/>';
-      }).join("");
-      const mark = `<span class="riverInk" style="--ink-color:${colors[j]}">
-        <b>${j+1}</b>
-        <svg viewBox="0 0 55 21" fill="#${lights[j]}" aria-hidden="true">${bars}</svg>
-        <small>${done ? "✓ " : ""}${name}</small>
-      </span>`;
-      return option("hk:collect", mark, j===i ? "" : done
-        ? "その印はもう押したよ。手前の台の番号を見てみよう。"
-        : "手前の台と同じ番号のしるしを探そう。");
-    }).join("");
-    return task("river", image, line("係員",window.riverVoices[cue][1]),
-      "手前の台と同じ印を押そう", record,
-      '<small class="lookCaption"><ruby>'+rivers[i]+'<rt>'+reading+'</rt></ruby>の展示。印の形や順番、位置はゲーム用です。</small>');
-  }
-  return { wire, advise, riverStamp, library, party, report };
+  return { wire, advise, library, party, report };
 })();
 
 ;

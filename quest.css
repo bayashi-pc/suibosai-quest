@@ -13714,6 +13714,9 @@ dialog.hkDialog.hkWide {
 }
 
 /* Waterway field trip */
+.tnView.hkCorner.hkClose .hkGo { display: flex; }
+.tnView.hkCorner.hkClose .hkCornerHint { display:none; }
+.tnMissing {display:flex; gap:10px; align-items:center; padding:5px 10px; font-weight:800;}
 .tnView,
 .tnDialog {
   --hkBlue: #0a304d;
@@ -13791,10 +13794,10 @@ dialog.tnDialog,
   border: 2px solid #123952;
 }
 .tnPage .hkLegend span {
-  color: #ffb39d;
+  color: #aa3816;
 }
 .tnPage .hkLegend b {
-  color: #ffdf5c;
+  color: #086352;
 }
 .tnPhoto img {
   display: block;
@@ -18226,44 +18229,4 @@ dialog.stageDialog {
   .lookAround[data-place="night"] .lookCaption {line-height:1.32;}
   .lookAround[data-place="night"] .lookOption img {max-height:min(98px,calc(88dvh - 228px));}
   .lookAround[data-place="night"] .lookFacts p {font-size:13px;line-height:1.36;}
-}
-
-.lookAround[data-place="river"] .lookOptions {
-  grid-template-columns: repeat(3, minmax(0,1fr));
-  gap: 8px;
-}
-.lookAround[data-place="river"] .lookOption {
-  padding: 5px 4px 7px;
-}
-.lookAround[data-place="river"] .lookImage img {
-  aspect-ratio: 16/9;
-}
-.lookOption .riverInk {
-  width: 100%;
-  padding: 0;
-}
-.riverInk b {
-  display: grid;
-  place-items: center;
-  margin: auto;
-  width: 1.85em;
-  height: 1.85em;
-  border-radius: 7px 7px 0 0;
-  background: var(--ink-color);
-  color: white;
-  font-size: 1.1em;
-}
-.riverInk svg {
-  display: block;
-  margin: 0 auto 4px;
-  padding: 2px 6px;
-  height: 26px;
-  max-width: 100%;
-  background: var(--ink-color);
-  border-radius: 4px;
-}
-@media (min-width:550px) and (max-height:590px){
-  .lookAround[data-place="river"] .lookImage img {max-height: min(32dvh,168px);}
-  .lookAround[data-place="river"] .lookOptions {gap:4px;}
-  .lookAround[data-place="river"] .lookOption {padding-inline:0;}
 }
