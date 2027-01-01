@@ -9174,6 +9174,7 @@ function makeAtlas(root, exterior, wet) {
     school: "体育館",
     campus: "校舎",
     pack: "持ち出し袋",
+    workshop: "まちづくり工房",
     lab: "雨の実験室",
     house: "夜の自宅",
   };
@@ -9203,7 +9204,7 @@ function makeAtlas(root, exterior, wet) {
     if (key !== cache) {
       key = cache;
       tools.hidden = !detail;
-      streetButton.hidden = practiceRoom.has(area) || area === "studio" || area === "center" || nightMode || area === "street";
+      streetButton.hidden = !!site.relay || practiceRoom.has(area) || area === "studio" || area === "center" || nightMode || area === "street";
       localButton.setAttribute("aria-pressed", String(!city));
       streetButton.setAttribute("aria-pressed", String(city));
       localButton.textContent = nightMode
@@ -9214,7 +9215,7 @@ function makeAtlas(root, exterior, wet) {
         buttons = [];
       // Choose destinations only on the same walkable floor. Never direct
       // the player down to a river during a storm.
-      const atWork = !wet && ["street","campus","center","studio","pack","lab"].includes(area);
+      const atWork = site.relay || (!wet && (practiceRoom.has(area) || ["street","campus","center","studio"].includes(area)));
       const selectable = detail && !atWork && !city && !nightMode && !(street && wet);
       function rect(x, y, w, d, fill, stroke = "none", sw = 0, r = 0) {
         parts.push(
@@ -9287,7 +9288,9 @@ function makeAtlas(root, exterior, wet) {
       } else {
         rect(0, 0, site.W * 2, site.D * 2, "#f8d8a7", "#fff8e2", 7, 5);
         for (let y = -site.D + 0.5; y < site.D; y += 0.5) rect(0, y, site.W * 2, 0.017, "#e8bd8a");
-        if (area === "pack") {
+        if (area === "workshop") {
+          rect(0,0,site.W*2,site.D*2,"#547184");
+        } else if (area === "pack") {
           rect(0, 0, 2.34, 12.36, "#7cbeba");
         } else if (area === "lab") {
           rect(0, 0, site.W * 2, site.D * 2, "#cae6f1");
@@ -9295,11 +9298,12 @@ function makeAtlas(root, exterior, wet) {
         } else if (area === "school") {
           for (const x of [-5.58, -3.41, 3.41, 5.58])
             for (const y of [-3.49, 0.12, 3.65]) {
+              if (site.relay && Math.abs(x)<4) continue;
               rect(x, y, 1.95, 3.11, x === 3.41 && y === 0.12 ? "#1ab88f" : "#4692c8", "#fff7da", 2, 3);
               rect(x, y + 1.08, 1.09, 0.43, "#fffef7");
             }
           rect(0, -5.95, 3.14, 1.67, "#2484b2");
-          rect(0, 3.16, 3.67, 1, "#267e6b");
+          rect(0,site.relay?4.35:3.16,3.67,1,"#267e6b");
         } else if (area === "studio") {
           rect(0, 0, 20.26, 17.69, "#445b7c");
           rect(0, 0, 4.04, 17.6, "#b4ede5");
@@ -9350,6 +9354,13 @@ function makeAtlas(root, exterior, wet) {
             4,
           );
         }
+        if(area==="workshop"){
+          for(const s of [-1,1]){
+            rect(s*4.76,0,4.15,17.05,s<0?"#148889":"#bd6844");
+            rect(s*3.56,7.08,2.2,2.5,"#2fa7d2");
+            textAt(u(s*4.86),v(-6.69),s<0?"Ａ":"Ｂ",31);
+          }
+        }
         if (area === "lab") {
           rect(0, 3.9, 7.6, 5.65, "#89c778");
           rect(-1.26, 3.9, 1, 5.65, "#268ad8");
@@ -9385,10 +9396,10 @@ function makeAtlas(root, exterior, wet) {
         if (detail) {
           const below = (m.key === "exit" && area === "school") || (m.key === "campus" && area === "studio");
           textAt(
-            area === "pack" ? x + Math.sign(m.x)*90 : Math.max(60, Math.min(420, x)),
-            area === "pack" ? y + 6 : below ? y + 45 : y - (selectable ? 40 : 26),
-            (isFound ? "✓ " : "") + m.name,
-            17,
+            area === "pack" || (area==="workshop" && m.x) ? x + Math.sign(m.x)*90 : Math.max(60, Math.min(420, x)),
+            area === "pack" || (area==="workshop" && m.x) ? y + 6 : below ? y + 45 : y - (selectable ? 40 : 26),
+            (isFound ? "✓ " : "") + (site.relay && m.index!==undefined ? "紙 "+(m.slot+1) : m.name),
+            site.relay ? 16 : 17,
           );
         }
       }
@@ -9404,6 +9415,8 @@ function makeAtlas(root, exterior, wet) {
             ? "青い矢印が今いる建物だよ"
             : atWork
               ? area === "street" ? "青い矢印が現在地。看板と足あとを探そう" :
+                site.relay ? "奥の掲示と手前の家族の希望を見比べよう" :
+                area === "workshop" ? "左右の通りで工事をして、奥の検査台へ" :
                 area === "pack" ? "左右の棚に注目。取った品にはチェックが付くよ" :
                 area === "lab" ? "手前は雨のスイッチ、模型の前は記録台だよ" :
                 area === "campus" ? "青い矢印が現在地。展示と床の札を見よう" :
@@ -10907,6 +10920,7 @@ function buildInterior(T, scene, exterior, area, wet) {
     }
     for (const x of [-5.58, -3.41, 3.41, 5.58]) {
       for (const y of [-3.49, 0.12, 3.65]) {
+        if (wet && g.relay && Math.abs(x)<4) continue;
         const mine = x === 3.41 && y === 0.12;
         rug(x, y, 1.95, 3.11, mine ? "24af98" : "5593cd", mine ? "ffe225" : "fff5d8");
         b(x, y + 1.08, 0.04, 1.09, 0.43, 0.13, white);
@@ -10933,41 +10947,45 @@ function buildInterior(T, scene, exterior, area, wet) {
     }
     const relay = wet && g.relay;
     person(-5.33, 1.1, "ef7448", dark);
-    person(-3.67, -2.48, mint, "646180");
-    person(5.64, -2.38, relay ? "0e989e" : "fd9956", "342128");
-    person(0, 3.98, "1d987f", "492d31", true);
-    table(0, 3.16, 3.67, 1, 1.04);
-    b(0, 2.64, 0.14, 3.61, 0.12, 0.83, "178475");
-    sign(0, 2.555, 0.59, 2.43, 0.63, "避難者受付");
-    b(-0.83, 3.19, 1.05, 0.88, 0.68, 0.09, "415d65");
-    b(-0.83, 3.44, 1.1, 0.86, 0.051, 0.51, "21425f");
-    b(0.75, 3.07, 1.05, 0.69, 0.76, 0.08, white);
-    b(0.86, 3.06, 1.14, 0.062, 0.54, 0.052, blue);
+    person(relay ? -3.95 : -3.67, relay ? -2.94 : -2.48, mint, "646180");
+    person(relay ? 3.95 : 5.64, relay ? -2.94 : -2.38, relay ? "0e989e" : "fd9956", "342128");
+    const shift = relay ? 1.19 : 0;
+    person(0, 3.98+shift, "1d987f", "492d31", true);
+    table(0, 3.16+shift, 3.67, 1, 1.04);
+    b(0, 2.64+shift, 0.14, 3.61, 0.12, 0.83, "178475");
+    sign(0, 2.555+shift, 0.59, 2.43, 0.63, "避難者受付");
+    b(-0.83, 3.19+shift, 1.05, 0.88, 0.68, 0.09, "415d65");
+    b(-0.83, 3.44+shift, 1.1, 0.86, 0.051, 0.51, "21425f");
+    b(0.75, 3.07+shift, 1.05, 0.69, 0.76, 0.08, white);
+    b(0.86, 3.06+shift, 1.14, 0.062, 0.54, 0.052, blue);
     plant(-2.74, 5.91);
     plant(2.74, 5.91);
-    target("desk", 0, 2.03, "受付", "book", wet ? "受付で名前を伝える" : "受付を調べる", 2.59);
+    target("desk", 0, 2.03+shift, "受付", "book", wet ? "受付で名前を伝える" : "受付を調べる", 2.59);
     if (relay) {
-      // A freestanding noticeboard and a take-away message held by Mom.
-      for (const offset of [-1, 1]) {
-        b(3.63 + offset, 5.04, 0.05, 0.13, 0.17, 2.65, dark);
-        b(3.63 + offset, 5.04, 0.04, 0.32, 0.74, 0.12, wood);
+      // Two notices share the gym wall. Read the dates and the details up close.
+      for (const side of [-1,1]) {
+        const x=side*3.71;
+        const today=side===(g.layout & 1 ? -1 : 1);
+        for (const foot of [-1,1]) {
+          b(x+foot,5.04,.045,.13,.17,2.92,dark);
+          b(x+foot,5.04,.04,.32,.74,.12,wood);
+        }
+        b(x,5.04,1.05,2.96,.14,2.02,"145897");
+        b(x,4.95,1.15,2.77,.055,1.82,"fff7ce");
+        sign(x,4.91,2.53,2.68,.74,today?"今日の給水":"昨日の給水","#125575");
+        sign(x,4.91,1.80,2.68,.63,today?"午後４時　受付":"午後６時　受付","#136b93");
+        block(x,5.04,2.97,.58);
+        target(today?"notice":"old",x,3.55,today?"今日の掲示":"昨日の掲示","book","掲示を見る");
       }
-      b(3.63, 5.04, 1.12, 2.57, 0.14, 1.66, "145897");
-      b(3.63, 4.95, 1.24, 2.29, 0.055, 1.31, "fff7ce");
-      sign(3.63, 4.91, 2.28, 2.15, 0.4, "給水のお知らせ", "#087da7");
-      sign(3.63, 4.91, 1.77, 2.15, 0.5, "午後４時　受付", "#145897");
-      block(3.63, 5.04, 2.62, 0.58);
-      target("notice", 3.63, 4.05, "掲示板", "book", "お知らせを読む", 2.72);
-      target("mom", 5.48, -3.38, "お母さん", "walk", "お母さんに伝える", 2.23);
-      target("nan", -3.67, -3.42, "おばあちゃん", "walk", "おばあちゃんに伝える", 2.23);
+      target("mom",2.29,-3.81,"お母さん","walk","お母さんへ");
+      target("nan",-2.29,-3.81,"おばあちゃん","walk","おばあちゃんへ");
       items.note = batch([
-        [5.64, -2.7, 0.78, 0.64, 0.05, 0.46, white],
-        [5.64, -2.73, 1.11, 0.55, 0.03, 0.065, blue],
-        [5.61, -2.73, 1, 0.41, 0.03, 0.047, blue],
-        [5.58, -2.73, 0.89, 0.35, 0.03, 0.047, blue],
+        [3.95,-3.26,.78,.64,.05,.46,white],
+        [3.95,-3.29,1.11,.55,.03,.065,blue],
+        [3.92,-3.29,1,.41,.03,.047,blue],
+        [3.89,-3.29,.89,.35,.03,.047,blue],
       ]);
-      items.note.visible = false;
-      targets[0].action = "先生に話しかける";
+      items.note.visible=false;
     } else {
       target("mat", 3.41, 0.12, "Ｂ－２", "flag", wet ? "避難を完了する" : "避難スペースを調べる", 1.36);
       target("exit", 0, -6.14, "出入口", "walk", "外に出る");
@@ -15053,33 +15071,9 @@ const fieldRoutes = (() => {
 ;
 "use strict";
 
-// Short, unscored exercise after evacuation. Dialogue choices are local to
-// the game. There is no microphone, personal information or external send.
-const relaySteps = [
-  { key: "desk", title: "先生に話しかける", info: "受付の先生から、手伝ってほしいことがあるんだって。" },
-  {
-    key: "notice",
-    title: "掲示板を読む",
-    info: "受付の右奥、青い掲示板で、飲み水を配る時間と場所を確認しよう。",
-  },
-  { key: "mom", title: "お母さんへ伝言", info: "青緑の服がお母さん。どうやって知らせてほしいか聞こう。" },
-  { key: "nan", title: "祖母へ伝言", info: "おばあちゃんにも希望を聞いて、時間と場所を伝えよう。" },
-];
+// All messages are part of the exercise. There are no external recipients.
 function relayCard() {
-  return `<button class="labCard relayCard" data-act="relayInfo">${tile("book", 36)}<span><b>避難所の伝言</b><small>３Ｄの体育館で家族にお知らせ</small></span>${icon("next", 20)}</button>`;
-}
-function relayIntro() {
-  dismiss();
-  openSheet(
-    "避難所の伝言",
-    `
-  <div class="relayPoster"><b>高台小学校　体育館</b><span>避難したあとに、できること</span>${tile("bottle", 64)}</div>
-  <p>ミナトたちは無事に学校へ避難できたよ。今度は先生のお手伝い。体育館を歩いて、家族に大切なお知らせを届けよう。</p>
-  <div class="stationNotice">${tile("walk", 32)}左上の目標から、やることや伝言メモを見られるよ。</div>
-  ${primary("relayStart", "体育館から始める", "play")}
-  <p class="note">場所やお知らせは、この訓練だけの設定です。家族との連絡もゲームの中で行います。</p>`,
-    "relayBrief",
-  );
+  return `<button class="labCard relayCard" data-act="relayInfo">${tile("book", 36)}<span><b>避難所の伝言</b><small>掲示を見比べて家族へ伝言</small></span>${icon("next", 20)}</button>`;
 }
 function startRelay(s = null) {
   dismiss();
@@ -15088,6 +15082,10 @@ function startRelay(s = null) {
     drill: true,
     story: false,
     relay: true,
+    // Keep the first exercise consistent. On repeat visits the same clues
+    // can be in different places. Resuming never reshuffles them.
+    layout:
+      s?.layout ?? (notebook.adventures().earned.includes("relay") ? 1 + Math.floor(Math.random() * 4) : 0),
     registered: true,
     turn: 0,
     step: s?.step || 0,
@@ -15104,113 +15102,8 @@ function relayMemo() {
  <dl><dt>いつ</dt><dd>午後４時</dd><dt>どこで</dt><dd>体育館の受付</dd><dt>何を</dt><dd>飲み水を配ります</dd></dl>
  <small>高台小学校　訓練用</small></div>`;
 }
-function relayTasks() {
-  openSheet(
-    "伝言・ミッション手帳",
-    `
-  <p>${relaySteps[g.step].info}</p>
-  <ol class="stationTasks">${relaySteps.map((m, i) => `<li class="${i === g.step ? "now" : i < g.step ? "done" : ""}"><b>${i < g.step ? icon("check", 20) : i + 1}</b>${m.title}</li>`).join("")}</ol>
-  ${g.step > 1 ? relayMemo() : ""}
-  ${primary("close", "体育館に戻る", "return")}`,
-    g.step > 1 ? "relayBoard" : g.step === 1 ? "relayGo" : "relayStaff",
-  );
-}
 const relayText = (id) => window.riverVoices[id][1];
 const relayWords = (id, name) => `<div class="relayWords"><b>${name}</b><p>${relayText(id)}</p></div>`;
-function relayTalk(retry = false) {
-  dismiss();
-  if (!g.step)
-    return openSheet(
-      "先生からのお願い",
-      `
-   ${relayWords("relayAsk", "受付の先生")}
-   <p>「いつ」「どこで」「何を」を確認して届けよう。</p>
-   ${primary("relayNext", "青い掲示板を探す")}`,
-      "relayAsk",
-    );
-  if (g.step === 1)
-    return openSheet(
-      "体育館の掲示板",
-      `
-   ${relayMemo()}<p>メモを取ると、左上の目標から読み返せるよ。</p>
-   ${primary("relayNext", "メモして家族に届ける", "book")}`,
-      "relayBoard",
-    );
-  const mom = g.step === 2;
-  const id = mom ? "relayPaper" : "relayGrand";
-  openSheet(
-    "どうやって伝える？",
-    `
-   ${relayWords(id, mom ? "お母さん" : "おばあちゃん")}
-   ${retry ? `<p class="relayRetry">${relayText("relayTry")}</p>` : ""}
-   <div class="relayMethods">
-     <button data-act="relayVoice">${icon("voice", 30)}声で伝える</button>
-     <button data-act="relayWrite">${tile("book", 30)}紙に書く</button>
-   </div>
-   <details class="relayFold"><summary>伝言メモを見る</summary>${relayMemo()}</details>`,
-    (retry ? "relayTry " : "") + id,
-  );
-}
-function composeMessage() {
-  const paper = g.step === 2;
-  dismiss();
-  const groups = [
-    ["午後４時", "午前４時", "午後６時"],
-    ["校庭", "体育館の受付", "図書室"],
-  ];
-  const blanks = ["いつ", "どこで"];
-  openSheet(
-    paper ? "お母さんへの手紙" : "おばあちゃんに読む言葉",
-    `
-   <div class="relayPreview ${paper ? "" : "spokenNote"}" aria-live="polite">
-    <span>いつ</span> に、<span>どこで</span> で<br>飲み水を配ります。
-   </div>
-   <div class="relayBuilder">${groups
-     .map(
-       (group, i) => `<fieldset><legend>${blanks[i]}？</legend>
-   <div>${group.map((label, j) => `<button data-word="${i}-${j}" aria-pressed="false">${label}</button>`).join("")}</div>
-   </fieldset>`,
-     )
-     .join("")}</div>
-   <p class="relayRetry" role="status" hidden></p>
-   <details class="relayFold"><summary>掲示板のメモを見る</summary>${relayMemo()}</details>
-   <button class="primary" id="sendRelay" disabled>${paper ? "手紙を渡す" : "声で伝える"}${icon("next", 20)}</button>`,
-    false,
-  );
-  const chosen = [-1, -1],
-    send = layer.querySelector("#sendRelay"),
-    warn = layer.querySelector(".relayRetry");
-  for (const button of layer.querySelectorAll("[data-word]"))
-    button.addEventListener("click", () => {
-      const [i, j] = button.dataset.word.split("-").map(Number);
-      for (const b of button.parentElement.children) b.setAttribute("aria-pressed", String(b === button));
-      chosen[i] = j;
-      layer.querySelectorAll(".relayPreview span")[i].textContent = groups[i][j];
-      warn.hidden = true;
-      send.disabled = chosen.includes(-1);
-      tone(650, 0.055);
-    });
-  send.addEventListener("click", () => {
-    if (chosen[0] !== 0 || chosen[1] !== 1) {
-      warn.textContent = relayText("relayPeek");
-      warn.hidden = false;
-      say("relayPeek");
-      layer.querySelector("details").open = true;
-      warn.scrollIntoView({ block: "nearest" });
-      return;
-    }
-    dismiss();
-    openSheet(
-      "伝わったよ！",
-      `
-    <div class="savedNote">${icon("check", 22)}${paper ? "手紙を渡したよ" : "声で伝えたよ"}</div>
-    ${paper ? "" : relayWords("relaySay", "ミナト")}
-    ${paper ? relayWords("relayThank", "お母さん") : relayWords("relayDone", "おばあちゃん")}
-    ${primary("relayNext", paper ? "おばあちゃんのところへ" : "お手伝いを終える", "check")}`,
-      paper ? "relayThank" : "relaySay relayDone",
-    );
-  });
-}
 function relayReview() {
   title();
   openSheet(
@@ -15218,22 +15111,281 @@ function relayReview() {
     `
    <div class="bigSeal earned">${tile("book", 74)}<b>伝言名人　２人に届いたよ！</b></div>
    ${relayWords("relayEnd", "先生")}
-   <div class="relayThanks"><b>${tile("book", 23)}紙に書く</b><span>周りの声で聞き取りにくいお母さんへ</span>
+   <div class="relayThanks"><b>${tile("book", 23)}紙で渡す</b><span>周りの声で聞き取りにくいお母さんへ</span>
    <b>${icon("voice", 22)}声で読む</b><span>小さな字が見えにくいおばあちゃんへ</span></div>
    ${primary("backBook", "防災手帳を見る", "book")}${secondary("close", "タイトルに戻る")}`,
     "relayEnd",
   );
 }
-function relayCommand(k) {
-  if (k === "relayInfo") return relayIntro();
-  if (k === "relayStart") return startRelay();
-  if (!walking?.relay) return;
-  if (k === "relayNext") {
-    dismiss();
-    return walking.stationNext(g.step + 1);
+
+// Read the dated board and carry one matching slip. Either family member
+// can be seen first. A return visit with empty hands means reading aloud.
+function playRelay({ T, town, kit, group, p, targets, sign, saved, notice, update }) {
+  const book = "伝言メモ";
+  const help =
+    "今日の給水の掲示を探そう。紙がほしい人には、同じ時刻と場所の紙を１枚持っていこう。声で聞きたい人には、紙を持たずに近づくと読み上げるよ。";
+  const slips = [
+    ["午後６時", "体育館の受付"],
+    ["午後４時", "図書室"],
+    ["午後４時", "体育館の受付"],
+  ];
+  let read = saved?.read || false,
+    sent = saved?.sent || 0,
+    paper = saved?.paper ?? -1;
+  const current = () =>
+    sent === 3 ? "伝言名人" : !read ? "今日の給水は？" : paper < 0 ? "声で伝える" : "紙を届ける";
+  const mark = (id) => targets.find((v) => v.key === id);
+  const blue = "#17496f",
+    green = "#08735e";
+  const tag = (top, bottom, bg) => (c, w, h) => {
+    c.fillStyle = bg;
+    c.fillRect(0, 0, w, h);
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.font = "900 " + Math.round(0.39 * h) + "px Meiryo,sans-serif";
+    c.fillStyle = "#fffbe9";
+    c.fillText(top, w / 2, h * 0.291, w * 0.93);
+    c.font = "800 " + Math.round(0.315 * h) + "px Meiryo,sans-serif";
+    c.fillStyle = "#bffbff";
+    c.fillText(bottom, w / 2, h * 0.757, w * 0.93);
+  };
+  town.relay = true;
+  for (const m of targets) {
+    m.ring.visible = false;
+    m.dx = 1.12;
+    m.dy = 0.8;
+    const family = m.key === "mom" || m.key === "nan";
+    if (family) {
+      m.dx = 1.31;
+      m.dy = 0.87;
+      m.label = sign(m.x, m.y, 0.132, 2.58, 1.42, "");
+    } else {
+      m.label = sign(m.x, m.y - 0.12, 0.115, 2.31, 0.89, "");
+    }
   }
-  if ((k === "relayWrite") === (g.step === 2)) return composeMessage();
-  return relayTalk(true);
+  const trays = slips.map(([time, where], i) => {
+    const slot = (i + Math.ceil(g.layout / 2)) % 3;
+    const x = (slot - 1) * 2.79,
+      y = -0.16;
+    const card = sign(x, y, 0.143, 2.44, 1.54, "");
+    kit.batch(
+      [
+        [x, y, 0.056, 2.58, 1.7, 0.036, "835338"],
+        [x, y, 0.094, 2.49, 1.63, 0.042, "fff5ca"],
+        [x, y + 0.846, 0.116, 0.82, 0.15, 0.052, "79859d"],
+        [x - 0.13, y + 1.18, 0.054, 0.94, 0.5, 0.08, "ccaa79"],
+        [x - 0.12, y + 1.18, 0.136, 0.88, 0.47, 0.044, "fffbe0"],
+        [x - 0.12, y + 1.26, 0.182, 0.7, 0.062, 0.011, "3787a2"],
+        [x + 0.531, y + 1.17, 0.056, 0.11, 0.68, 0.09, "ffb027"],
+      ],
+      group,
+      false,
+    );
+    const m = {
+      x,
+      y,
+      dx: 1.25,
+      dy: 0.81,
+      key: "slip" + i,
+      index: i,
+      slot,
+      icon: "book",
+      name: time + " " + (i === 1 ? "図書室" : "受付"),
+      card,
+    };
+    targets.push(m);
+    return m;
+  });
+  const sheet = kit.batch(
+    [
+      [0, 0, 0, 0.53, 0.075, 0.67, "7e5633"],
+      [0, -0.04, 0.048, 0.455, 0.032, 0.58, "fffce4"],
+      [0, -0.064, 0.516, 0.383, 0.034, 0.074, "1189a1"],
+      ...[0, 1, 2].map((i) => [-0.022, -0.063, 0.164 + i * 0.107, 0.31, 0.035, 0.028, "506793"]),
+    ],
+    group,
+    false,
+  );
+  const voice = kit.batch(
+    [
+      [0, 0, 0, 0.39, 0.32, 0.18, "14587a"],
+      [0.03, 0.02, 0.17, 0.88, 0.24, 0.38, "fff4cd"],
+      ...[-1, 0, 1].map((i) => [i * 0.206, -0.115, 0.324, 0.098, 0.052, 0.103, "15527a"]),
+    ],
+    group,
+    false,
+  );
+  voice.position.set(-3.95, 2.28, 2.95);
+  function paint() {
+    town.items.note.visible = !!(sent & 1);
+    sheet.visible = paper >= 0;
+    voice.visible = !!(sent & 2);
+    for (const [id, bit, need] of [
+      ["mom", 1, "紙に書いてね"],
+      ["nan", 2, "声で読んでね"],
+    ]) {
+      const person = mark(id);
+      person.found = !!(sent & bit);
+      person.label.render(
+        tag(
+          person.name,
+          person.found ? "✓ 届いたよ" : need,
+          person.found ? green : id === "mom" ? "#0c5a67" : "#604175",
+        ),
+      );
+    }
+    mark("notice").found = read;
+    mark("notice").label.render(studioLabel(read ? "✓ 確認済み" : "今日の掲示", read ? green : blue));
+    mark("old").label.render(studioLabel("昨日の掲示", blue));
+    mark("desk").label.render(studioLabel("先生", blue));
+    for (const m of trays) {
+      m.found = m.index === paper;
+      const [time, where] = slips[m.index];
+      m.card.render(tag(m.found ? "✓ " + time : time, m.found ? "戻す" : where, m.found ? green : "#75442f"));
+    }
+  }
+  function cue() {
+    if (sent === 3) return "２人に伝わったよ！　伝言名人のバッジを獲得";
+    if (!read) return "飲み水を配るのはいつ、どこで？\n奥の掲示を日付まで見てみよう";
+    if (paper >= 0) return "持っている紙　" + slips[paper].join("　") + "\n同じ紙の前で止まると戻せるよ";
+    if (sent === 1) return "残るはおばあちゃん。紙を持たずに声で伝えよう";
+    if (sent === 2) return "お母さんは紙を希望。今日の掲示と同じ紙は？";
+    return "家族の希望に注目！　紙を持つと手渡し\n紙を持たずに近づくと声で伝えるよ";
+  }
+  function visit(m) {
+    if (m.key === "old") {
+      notice("昨日は午後６時。今日はどうかな？", 1.7);
+      tone(360, 0.09);
+      return;
+    }
+    if (m.key === "desk") {
+      notice("今日の給水のお知らせを２人に届けよう\n２人の希望に合わせてね", 2.2);
+      say("relayAsk");
+      return;
+    }
+    if (m.key === "notice") {
+      read = true;
+      notice("今日の飲み水　午後４時・体育館の受付\n左上のメモで読み返せるよ", 2.16);
+      say("relayBoard");
+    } else if (m.index !== undefined) {
+      paper = paper === m.index ? -1 : m.index;
+      const message =
+        paper < 0 ? "紙を置いたよ。声で伝えられるよ" : slips[paper].join("　") + " の紙を取ったよ";
+      notice(
+        message +
+          (paper >= 0
+            ? "\n" + (!read ? "掲示の日付と内容を確認しよう" : "今日の時刻と場所に合うかな？")
+            : ""),
+        1.45,
+      );
+    } else {
+      const mom = m.key === "mom",
+        bit = mom ? 1 : 2;
+      if (m.found) return notice("✓ " + m.name + "にはもう届いたよ");
+      if (!read) {
+        notice(
+          (mom ? "お母さんは紙を" : "おばあちゃんは声を") + "希望しているよ\n今日の給水はいつ、どこで？",
+          1.78,
+        );
+        say(mom ? "relayPaper" : "relayGrand");
+        return;
+      }
+      if (mom && paper < 0) {
+        notice("声が聞こえにくいよ。掲示と同じ紙をお願い！", 1.85);
+        say("relayPaper");
+        return;
+      }
+      if (!mom && paper >= 0) {
+        notice("小さな字は読みにくいよ\n紙を戻すか渡して、声で教えてね", 2.08);
+        say("relayGrand");
+        return;
+      }
+      if (mom && paper !== 2) {
+        notice(
+          (paper === 0 ? "時刻" : "場所") +
+            "が違うみたい。紙を取り替えよう\n今日の給水　午後４時・体育館の受付",
+          2.1,
+        );
+        say("relayPeek");
+        return;
+      }
+      sent |= bit;
+      paper = -1;
+      if (sent === 3) {
+        notebook.earn("relay");
+        notebook.complete("relay");
+        notice("✓ " + m.name + "に届いた！　２人とも伝言完了", 1.8);
+        say(mom ? "relayEnd" : "relayDone");
+      } else {
+        notice("✓ " + m.name + "に" + (mom ? "紙で" : "声で") + "伝えたよ！", 1.25);
+        say(mom ? "relayThank" : "relaySay");
+      }
+    }
+    g.step = sent ? 3 : read ? 2 : 0;
+    paint();
+    tone(sent === 3 ? 942 : 699, 0.087);
+    update();
+  }
+  function list() {
+    openSheet(
+      book,
+      `<p>${help}</p>${read ? relayMemo() : "<p>今日の日付の掲示を見つけると、ここに内容が残るよ。</p>"}
+      <div class="tripDiscover">${["mom", "nan"].map((k, i) => `<div>${tile("walk", 30)}<span><b>${mark(k).found ? "✓ " : ""}${mark(k).name}</b><br>${relayText(i ? "relayGrand" : "relayPaper")}</span></div>`).join("")}</div>
+      <p>${paper < 0 ? "今は紙を持っていないよ" : "持っている紙　" + slips[paper].join("　")}</p>
+      ${primary("close", "体育館に戻る", "play")}`,
+      false,
+    );
+  }
+  paint();
+  return {
+    book,
+    help,
+    list,
+    visit,
+    cue,
+    voice: () => (read ? "relayBoard" : "relayAsk"),
+    finished: () => sent === 3,
+    reward: { icon: "book", action: "伝言のふり返り" },
+    inspect: () => leaveWalk(true),
+    snapshot: () => ({ read, paper, sent, layout: g.layout }),
+    status: () => ({
+      room: "避難所の伝言　体育館",
+      title: current() + "　",
+      count: (sent === 3 ? 2 : sent ? 1 : 0) + " / 2",
+    }),
+    tick() {
+      if (sheet.visible) sheet.position.set(p.x + 0.502, 0.836, -p.y + 0.17);
+    },
+    hit(ray) {
+      const { origin: o, direction: d } = ray;
+      if (d.y < -0.02) {
+        const t = (0.13 - o.y) / d.y;
+        const x = o.x + t * d.x,
+          y = -o.z - t * d.z;
+        const mat = targets.find((m) => Math.abs(x - m.x) < m.dx && Math.abs(y - m.y) < m.dy);
+        if (mat) return mat;
+      }
+      let closest = null,
+        best = Infinity;
+      for (const [key, x, y, w, h] of [
+        ["old", mark("old").x, 5.04, 1.51, 3.14],
+        ["notice", mark("notice").x, 5.04, 1.51, 3.14],
+        ["mom", 3.95, -2.94, 0.65, 2.26],
+        ["nan", -3.95, -2.94, 0.65, 2.26],
+        ["desk", 0, 4.72, 1.73, 2.3],
+      ]) {
+        const at = ray.intersectBox(
+          { min: new T.Vector3(x - w, 0.09, -y - 0.44), max: new T.Vector3(x + w, h, -y + 0.44) },
+          new T.Vector3(),
+        );
+        if (at && at.distanceTo(o) < best) {
+          best = at.distanceTo(o);
+          closest = mark(key);
+        }
+      }
+      return closest;
+    },
+  };
 }
 
 ;
@@ -15525,12 +15677,12 @@ function walkHelp() {
   openSheet(
     "3Dの歩き方",
     `
-    <p>${walking.practiceHelp || (walking.camp ? campSteps[g.step].info : walking.relay ? relaySteps[g.step].info : walking.station ? stationSteps[g.step].info : walking.area === "studio" ? "床の札と収録台のランプを見て、できそうな仕事を探そう。取材では資料の前まで歩き、日付や場所を確認。音声テストはいつでもできるよ。左上の制作ノートで番組を変えられるよ。" : walking.area === "center" ? "東京都水防災総合情報システムの見方を学ぶ、架空の展示室だよ。気になった端末から自由に調べよう。４つ調べると奥の模型の前に２枚の記録が届くよ。雨量と水位を見比べて、報告する記録の前へ歩こう。" : walking.area === "campus" ? "好きな展示から始めよう。廊下の雨量計、理科室の模型、５年１組の机を見て、答えだと思う札まで歩こう。解いた場所では実験や復習ができるよ。理科室の赤い線は放送部への道だよ。" : walking.area === "house" ? "窓の外、足元、壁の水の高さの印を見て、家族が避難できる場所を探そう。床や階段をタップするか、スティックや矢印キーで歩けるよ。" : walking.area === "home" ? (walking.wet ? "家の中を歩いて、スマホ・飲み水・薬を集めよう。テレビでグラフと河川カメラを確認できるよ。玄関で避難経路を確認して出発しよう。" : "赤い持ち出し袋で家族の荷造りを練習しよう。玄関の輪から外に出られるよ。") : walking.area === "school" ? (walking.wet ? "先生の前で受付を済ませて、緑のマットＢ－２へ移動しよう。" : "避難所を下見しよう。南西の防災教室から校舎へ、南の出入口から街へ行けるよ。") : walking.wet ? "避難訓練中だよ。黄色の目印をたどり、川から離れた坂道を上って学校へ向かおう。" : "晴れた日のまちで４つの発見をしよう。地図を見ながら、自宅・橋・雨量計・学校のまわりで、手がかりと同じものの前まで歩こう。左上の手帳で発見したものを見返せるよ。")}</p>
+    <p>${walking.practiceHelp || (walking.camp ? campSteps[g.step].info : walking.station ? stationSteps[g.step].info : walking.area === "studio" ? "床の札と収録台のランプを見て、できそうな仕事を探そう。取材では資料の前まで歩き、日付や場所を確認。音声テストはいつでもできるよ。左上の制作ノートで番組を変えられるよ。" : walking.area === "center" ? "東京都水防災総合情報システムの見方を学ぶ、架空の展示室だよ。気になった端末から自由に調べよう。４つ調べると奥の模型の前に２枚の記録が届くよ。雨量と水位を見比べて、報告する記録の前へ歩こう。" : walking.area === "campus" ? "好きな展示から始めよう。廊下の雨量計、理科室の模型、５年１組の机を見て、答えだと思う札まで歩こう。解いた場所では実験や復習ができるよ。理科室の赤い線は放送部への道だよ。" : walking.area === "house" ? "窓の外、足元、壁の水の高さの印を見て、家族が避難できる場所を探そう。床や階段をタップするか、スティックや矢印キーで歩けるよ。" : walking.area === "home" ? (walking.wet ? "家の中を歩いて、スマホ・飲み水・薬を集めよう。テレビでグラフと河川カメラを確認できるよ。玄関で避難経路を確認して出発しよう。" : "赤い持ち出し袋で家族の荷造りを練習しよう。玄関の輪から外に出られるよ。") : walking.area === "school" ? (walking.wet ? "先生の前で受付を済ませて、緑のマットＢ－２へ移動しよう。" : "避難所を下見しよう。南西の防災教室から校舎へ、南の出入口から街へ行けるよ。") : walking.wet ? "避難訓練中だよ。黄色の目印をたどり、川から離れた坂道を上って学校へ向かおう。" : "晴れた日のまちで４つの発見をしよう。地図を見ながら、自宅・橋・雨量計・学校のまわりで、手がかりと同じものの前まで歩こう。左上の手帳で発見したものを見返せるよ。")}</p>
     <div class="pauseOptions">${secondary("history", "会話を読む　L")}${secondary("pauseWalk", "記録してタイトルへ")}</div><small class="resumeNote">${notebook.persistent ? "このブラウザの「防災手帳」から再開できるよ。" : "この画面を閉じるまでは手帳から再開できるよ。"}</small>
     ${secondary("tokyoExplore", "東京の観測所を調べる")}
     ${secondary("takePhoto", "今の景色を撮影　P")}
     <h3>${tile("walk", 28)}${walking.manualRoute ? "自分で道を探す" : "ワンタッチで歩く"}</h3>
-    ${walking.area === "house" ? "<p>階段は通りたい側を押してみよう。踊り場では横にも歩けるよ。視点を戻すには「正面を見る」か R キー。向きを変えても足は動かないよ。</p>" : !walking.wet && ["street","campus","pack","lab"].includes(walking.area) ? "<p>床や道を押すと、その方向へ歩くよ。スティックか矢印キーでも動けるよ。道をふさぐものがあったら横を回ろう。</p>" : ["studio","center"].includes(walking.area) ? "<p>床を押すとその方向へ歩くよ。スティックと矢印キーも使えるよ。机の前では下のボタンかスペースキーで調べよう。</p>" : walking.manualRoute ? "<p>景色を見て、歩きたい道をタップしよう。スティックや矢印キーでも歩けるよ。通れないときは、その場で向きを変えよう。分かれ道を抜けると案内が戻るよ。</p>" : `<p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。${walking?.area === "street" && g?.crossing ? "分かれ道や校門では案内が止まるよ。スティックや矢印キーで進むか、歩きたい道を直接押そう。正面を見るには R キーだよ。" : ""}</p>`}
+    ${walking.area === "house" ? "<p>階段は通りたい側を押してみよう。踊り場では横にも歩けるよ。視点を戻すには「正面を見る」か R キー。向きを変えても足は動かないよ。</p>" : walking.relay || (!walking.wet && ["street","campus","pack","lab","workshop"].includes(walking.area)) ? "<p>床や道を押すと、その方向へ歩くよ。スティックか矢印キーでも動けるよ。道をふさぐものがあったら横を回ろう。</p>" : ["studio","center"].includes(walking.area) ? "<p>床を押すとその方向へ歩くよ。スティックと矢印キーも使えるよ。机の前では下のボタンかスペースキーで調べよう。</p>" : walking.manualRoute ? "<p>景色を見て、歩きたい道をタップしよう。スティックや矢印キーでも歩けるよ。通れないときは、その場で向きを変えよう。分かれ道を抜けると案内が戻るよ。</p>" : `<p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。${walking?.area === "street" && g?.crossing ? "分かれ道や校門では案内が止まるよ。スティックや矢印キーで進むか、歩きたい道を直接押そう。正面を見るには R キーだよ。" : ""}</p>`}
     <details class="helpFold"><summary>キーボード・スマホ・地図の操作</summary>
     <h3>${tile("walk", 28)}パソコン</h3>
     <p>自宅で「ハルにお願い」を押すか、H キーでハルにお手伝いを頼めるよ。WASD または矢印キーで移動。ドラッグや Q・E で見回せるよ。Shift を押しながら移動すると早歩き。V で視点、M で地図、スペースで調べるよ。</p>
@@ -15543,7 +15695,7 @@ function walkHelp() {
     </details>
     ${settings()}${landscapeSettings()}<p class="note credits">ボイス　Irodori-TTS v5 Small MF</p>
     ${primary("close", "再開する", "check")}${walking.area === "house" ? secondary("nightInfo", "訓練の状況を確認する") : secondary("recenter", "この場所の入口に戻る")}`,
-    !walking.wet && walking.manualRoute ? false : "guide moveAssist inspectGuide",
+    (walking.relay || (!walking.wet && walking.manualRoute)) ? false : "guide moveAssist inspectGuide",
   );
 }
 function leaveWalk(arrived = false) {
@@ -15587,6 +15739,7 @@ function startWalk(wet = false, point = null) {
   if (!gl || typeof THREE === "undefined") {
     if (point?.area === "pack") return openPacking();
     if (point?.area === "lab") return openRainLab();
+    if (point?.area === "workshop") return openWorkshop();
     return openSheet(
       "3D表示が使えません",
       `<p>この端末では３Ｄ表示を開始できませんでした。アプリの中で開いているときは、SafariやChromeでも試せます。地図版でも川の映像や避難の判断を体験できます。</p>${point?.area === "studio" ? primary("bcFlat", "机で番組づくりを続ける", "book") : point?.area === "center" ? primary("tokyoCourse", "調査ノートで続ける", "map") : primary("flatMode", "地図版で遊ぶ", "map")}${secondary("close", "戻る")}`,
@@ -15651,9 +15804,7 @@ function startWalk(wet = false, point = null) {
       root,
       wet && g.camp
         ? "campMorning"
-        : wet && g.relay
-          ? "relayStaff"
-          : station
+        : station
             ? "staIntro staProblem"
             : !wet
               ? "preview"
@@ -15867,7 +16018,6 @@ function explore(root, canvas, gl, wet, point = null) {
     if (work?.list) return work.list();
     if (work) return area === "studio" ? bcNews.home() : tokyoDesk.open("course", {room: true});
     if (camp) return campTasks();
-    if (relay) return relayTasks();
     if (station) return stationTasks();
     if (upstairs) return nightInfo();
     const outdoors = area === "street";
@@ -16242,7 +16392,6 @@ function explore(root, canvas, gl, wet, point = null) {
     if (!active || mapLarge || layer.open || celebrating) return;
     controlsOff();
     if (camp) return campAction();
-    if (relay) return relayTalk();
     if (station) return stationAction(active.key);
     if (work?.list) return work.inspect(active);
     if (area !== "street") return indoorAction(active);
@@ -16480,7 +16629,7 @@ function explore(root, canvas, gl, wet, point = null) {
     avatar.rotation.y = Math.PI - bearing * mirror;
     const searching = area === "home" && scout?.advance(dt, town, walkGoal, clock);
     // Haru waits by the entrance, clear of the labels and switches.
-    const practice = practiceRoom.has(area);
+    const practice = practiceRoom.has(area) || relay;
     if (practice) Object.assign(dog, { x: 0, y: -6.03, direction: Math.atan2(p.x,p.y+6.03) });
     else if (!searching) followDog(dt);
     const motion = searching || { stride: practice ? 0 : stride, phase };
@@ -16544,6 +16693,27 @@ function explore(root, canvas, gl, wet, point = null) {
       town.cut(x,y,p);
       eye.position.set(x,center.z+high,-y);
       eye.lookAt(cx,center.z+.83,-cy0);
+      eye.updateMatrixWorld();
+      sky.position.copy(eye.position);
+      avatar.visible=pup.visible=true;
+      firstFrame=false;
+      return;
+    }
+    if (!fp && (relay || area === "workshop")) {
+      // Keep opposite counters in view, even on a tall phone.
+      const tall = clampValue((.92-eye.aspect)/.46,0,1);
+      const narrow = clampValue(.49/eye.aspect,1,1.28);
+      // Leave the near row clear of the captions when looking down the aisle.
+      // A turn brings the pivot back toward the player.
+      const overview = tall * Math.max(0,cy);
+      const cx = center.x*(relay ? .32-.275*overview : .08);
+      const cy0 = center.y*(relay ? .25 : .22)*(1-.96*overview)-.76-1.31*overview;
+      const back = (relay ? 6.8 : 6.54)+tall*1.69;
+      const high = ((relay ? 9.46 : 10.55)+tall*2.75)*narrow+(p.pitch-.18)*3.6;
+      const x=cx-sy*back,y=cy0-cy*back;
+      town.cut(x,y,p);
+      eye.position.set(x,high,-y);
+      eye.lookAt(cx+sy*.72,.84,-cy0-cy*.72);
       eye.updateMatrixWorld();
       sky.position.copy(eye.position);
       avatar.visible=pup.visible=true;
@@ -16624,7 +16794,7 @@ function explore(root, canvas, gl, wet, point = null) {
     const x = center.x - reach * sy,
       y = center.y - reach * cy,
       z = base + reach * lift;
-    if (work && !wet) town.cutBridge(p,y);
+    if (work && area === "street" && !wet) town.cutBridge(p,y);
     eye.position.set(x * mirror, z, -y);
     eye.lookAt(mirror * (x + sy * Math.cos(p.pitch)), z - Math.sin(p.pitch), -y - cy * Math.cos(p.pitch));
     eye.updateMatrixWorld();
@@ -16636,12 +16806,12 @@ function explore(root, canvas, gl, wet, point = null) {
     atlas.update({ area, town, player: p, detail: mapLarge, city: wholeTown, navigation, route: guidePath });
   }
   function selectMap(full) {
-    if (!mapLarge || upstairs || practiceRoom.has(area) || area === "studio" || area === "center" || area === "street") return;
+    if (!mapLarge || upstairs || relay || practiceRoom.has(area) || area === "studio" || area === "center" || area === "street") return;
     wholeTown = full;
     drawRadar();
   }
   let rain, splashes;
-  if (wet && !upstairs && !camp) {
+  if (wet && !upstairs && !camp && !relay) {
     splashes = makeRainSplashes(T, streets, exterior, second);
     const drops = new Float32Array(480 * 6);
     const random = seed(340);
@@ -16776,18 +16946,19 @@ function explore(root, canvas, gl, wet, point = null) {
   const urgent = () => !second && g.turn >= 2;
   let returnPoint = null;
   function connectWork() {
-    if (practiceRoom.has(area))
-      work = routeInput = town.work ??= practiceRoom.activity(T, town, exterior, root, p, area);
+    if (practiceRoom.has(area) || relay)
+      work = routeInput = town.work ??= practiceRoom.activity(T, town, exterior, root, p, relay ? "relay" : area);
     else if (area === "center" || area === "studio")
       work = routeInput = town.work ??= roomWork.create(T, town, exterior, root, p, area);
     else if (!wet && (area === "street" || area === "campus"))
       work = routeInput = town.work ??= fieldTrip.create(T, town, exterior, root, p, area, streets, enter, refreshRoom);
     root.classList.toggle("atWork", !!work);
+    root.classList.toggle("twoAisles", !!work && (relay || area === "workshop"));
     if (!work) {
       root.querySelector(".workDock .spoken")?.remove();
       needle.textContent = "↑";
     }
-    if (!wet) {
+    if (!wet || relay) {
       $(".taskOpener").setAttribute("aria-label", work ? work.book || (area === "studio" ? "制作ノート" : "調査ノート") : "行き先を選ぶ");
       hint.querySelector(".guideTurn").title = work ? "正面を見る（R）" : "進む方向を向く（R）";
     }
@@ -16817,7 +16988,7 @@ function explore(root, canvas, gl, wet, point = null) {
     root.classList.toggle("indoors", inside);
     streets.visible = !inside;
     if (rain) rain.visible = !inside;
-    sky.visible = !inside || next === "home" || next === "school";
+    sky.visible = !inside || next === "home" || next === "school" || next === "workshop";
     scene.background = inside ? new T.Color(0x29415c) : null;
     for (const room of Object.values(rooms)) room.group.visible = false;
     light.intensity = upstairs ? 0.87 : inside ? 1.72 : wet ? 1.47 : 2.18;
@@ -16891,8 +17062,7 @@ function explore(root, canvas, gl, wet, point = null) {
     toast.classList.remove("show");
     mountPins();
     if (!inside) decisions?.sync();
-    if (relay) stationNext(g.step, false);
-    else if (station) {
+    if (station) {
       g.step = Math.max(2, g.step);
       stationNext(g.step, false);
       say(g.step === 2 ? "staInside" : "staStep");
@@ -16912,20 +17082,16 @@ function explore(root, canvas, gl, wet, point = null) {
     if (station) say("staHill");
   }
   function stationNext(step, align = true) {
-    if (!excursion && !relay) return;
-    if (step === 4 && relay) return leaveWalk(true);
+    if (!excursion) return;
     if (step === 4) return assemble();
     g.step = step;
-    const goal = (camp ? campSteps : relay ? relaySteps : stationSteps)[step];
+    const goal = (camp ? campSteps : stationSteps)[step];
     if (camp) town.stage(step);
-    if (relay) town.items.note.visible = step >= 3;
     $(".expedition small").textContent = camp
       ? step === 3
         ? "キャンプ・丘の上"
         : "キャンプ・川原"
-      : relay
-        ? "伝言・体育館"
-        : goal.location + "　16:20";
+      : goal.location + "　16:20";
     header.textContent = goal.title + " ";
     count.textContent = step + 1 + "/4";
     for (const m of targets) {
@@ -16950,10 +17116,7 @@ function explore(root, canvas, gl, wet, point = null) {
     if (align) {
       focusAngle = walkCamera.autoTurn ? (field?.choosing ? 0 : destinationAngle) : null;
       if (camp) say(step === 1 ? "campPlan campTent" : step === 2 ? "campAlert campLeave" : step === 3 ? "campCount campLook" : goal.cue);
-      else if (relay) {
-        if (step === 1) say("relayGo");
-        if (step === 2) say("relayFind");
-      } else say(step === 1 ? "staClerk staOpen" : "staStep");
+      else say(step === 1 ? "staClerk staOpen" : "staStep");
       if (field) notebook.save();
     }
     canvas.focus({ preventScroll: true });
@@ -17063,9 +17226,7 @@ function explore(root, canvas, gl, wet, point = null) {
     }
     const order = camp
       ? [campSteps[g.step].key]
-      : relay
-        ? [relaySteps[g.step].key]
-        : station
+      : station
           ? [stationSteps[g.step].key]
           : !wet || upstairs
             ? []
@@ -17394,7 +17555,7 @@ function explore(root, canvas, gl, wet, point = null) {
       fit();
       renderer.render(scene, eye);
     }
-    const place = area === "pack" ? "家族の持ち出し袋" : area === "lab" ? "雨の実験室" : camp
+    const place = area === "workshop" ? "まちづくり工房" : area === "pack" ? "家族の持ち出し袋" : area === "lab" ? "雨の実験室" : camp
       ? g.step >= 3
         ? "みどりの丘"
         : "こもれび河原"
@@ -17797,7 +17958,7 @@ const album = (() => {
       if (cmd === "explore") return startWalk(false);
       if (cmd === "stationInfo") return stationIntro();
       if (cmd === "campInfo") return campIntro();
-      if (cmd === "relayInfo") return relayIntro();
+      if (cmd === "relayInfo") return notebook.visitRelay();
       if (cmd === "nightInfo") return nightInfo();
     });
   }
@@ -18120,7 +18281,7 @@ const rainWorks = (() => {
 "use strict";
 // The miniature and the walking tour share the same meshes and collision
 // footprints. Toggle prebuilt groups so changes cost no new GL resources.
-function buildWorkshopScene(T, scene, kit) {
+function buildWorkshopScene(T, scene, kit, streets = null) {
   const ground = [],
     blocks = [],
     world = new T.Group(),
@@ -18187,7 +18348,7 @@ function buildWorkshopScene(T, scene, kit) {
     }
   }
   function storefront(j, y) {
-    const x = -8.37,
+    const x = streets ? -9.32 : -8.37,
       color = j ? "e75034" : "119f92",
       dark = j ? "a83139" : "165873";
     cube(x, y, 0.02, 4.99, 4.27, 3.67, cream);
@@ -18259,7 +18420,7 @@ function buildWorkshopScene(T, scene, kit) {
     const v = [],
       group = new T.Group(),
       objs = [];
-    scene.add(group);
+    (streets?.[j] || scene).add(group);
     const b = (...args) => v.push(args);
     const hit = (a, t, w, d, h) => objs.push([a - w / 2, a + w / 2, t - d / 2, t + d / 2, h]);
     const level = create(b, group, hit);
@@ -18281,15 +18442,19 @@ function buildWorkshopScene(T, scene, kit) {
     cube(x, Math.sign(y || 1) * 10.118, z, 0.27 + rnd(5) * 0.12, 0.064, 0.22, tint);
     if (i % 2) cube(Math.sign(x || 1) * 14.111, y, z, 0.077, 0.62, 0.22, tint);
   }
+  // The walkable workshop puts the same two streets on opposite sides of
+  // one open lane. Its own foundation replaces the cutaway soil layers.
+  if (streets) ground.length = 0;
   for (let j = 0; j < 2; j++) {
     const mid = 5 - 10 * j,
       y = mid + 1;
     cube(0, mid - 3.13, 0.001, 27.97, 3.47, 0.04, "6a7887");
     cube(0, mid + 1.44, 0.001, 27.96, 5.69, 0.09, pave);
     for (let i = -6; i <= 6; i++) cube(i * 2, mid - 3.13, 0.043, 1.13, 0.09, 0.01, cream);
-    for (let i = -3; i <= 3; i++) cube(3.1, mid - 3.13 + i * 0.45, 0.048, 1.67, 0.22, 0.01, cream);
+    if (!streets) for (let i = -3; i <= 3; i++) cube(3.1, mid - 3.13 + i * 0.45, 0.048, 1.67, 0.22, 0.01, cream);
     for (const side of [-1, 1]) cube(0, mid - 3.13 + side * 1.56, 0.042, 27.85, 0.073, 0.012, cream);
-    storefront(j, y);
+    storefront(j, streets ? y+1.08 : y);
+    if(streets) cube(-6.23,y-1.31,2.76,1.15,.14,.16,"eef7f6");
     cube(-5.73, y - 1.31, 0.1, 0.14, 0.14, 3.65, "edf4df");
     cube(-5.56, y - 1.31, 0.1, 0.45, 0.16, 0.19, "b5cac9");
     slot(j, 0, -4.77, y - 1.31, 2.66, [-4.7, y - 3.2], (b, p, hit) => {
@@ -18370,7 +18535,7 @@ function buildWorkshopScene(T, scene, kit) {
     cube(low + 1.34, y + 1.24, 0.11, 0.21, 0.24, 2.25, navy);
     for (let i = 0; i < 8; i++)
       cube(low + 1.34, y + 1.25, 0.24 + i * 0.25, 0.29, 0.29, 0.13, i % 2 ? cream : "ed5649");
-    basins.push(water(low, y - 0.23, 0.125, 3.27, 4.03, scene));
+    basins.push(water(low, y - 0.23, 0.125, 3.27, 4.03, streets?.[j] || scene));
     for (let i = -7; i <= 7; i++) cube(i * 1.83, y + 3.39, 0.013, 1.84, 0.09, 0.093, "ecdcaa");
     bench(1.55, y + 2.89);
     bench(7.38, y + 2.89);
@@ -18393,8 +18558,14 @@ function buildWorkshopScene(T, scene, kit) {
       cube(9.03, y - 2 + n * 0.73, 0.49, 0.44, 0.57, 0.16, "8fbe45");
     }
     solid(9.04, y - 0.2, 0.43, 4.4, 0.78);
+    if (streets) {
+      kit.batch(ground, streets[j]);
+      ground.length = 0;
+    }
   }
-  kit.batch(ground);
+  let active = [];
+  if (streets) return { configure, update };
+  kit.batch(ground,scene);
   // Walk-only background beyond the miniature.
   scene.add(world);
   const bg = [],
@@ -18439,7 +18610,6 @@ function buildWorkshopScene(T, scene, kit) {
   world.visible = false;
   const party = makeFriends(T, scene, kit);
   party.avatar.visible = party.pup.visible = party.shade.visible = party.paw.visible = false;
-  let active = [];
   function configure(mask) {
     active = blocks.slice();
     parts.forEach(({ group, objs }, i) => {
@@ -18879,7 +19049,7 @@ function workshopTour(terrain, trip, canvas, eye) {
 "use strict";
 
 function workshopCard() {
-  return `<button class="labCard worksCard" data-act="workshop">${tile("home", 36)}<span><b>まちづくり工房</b><small>雨に強い街を作って歩こう</small></span><em>${notebook.works().done.length} / 3</em>${icon("next", 17)}</button>`;
+  return `<button class="labCard worksCard" data-act="workshop">${tile("home", 36)}<span><b>まちづくり工房</b><small>通りを歩いて、雨に強い街に</small></span><em>${notebook.works().done.length} / 3</em>${icon("next", 17)}</button>`;
 }
 
 let workshop = null;
@@ -18943,7 +19113,7 @@ function openWorkshop() {
     <div class="worksLedger"></div>
     <p>水がしみこむ速さは実際には土や地形でも異なります。雨・排水・費用は学習のための架空の数値です。水位の見え方は強調しています。実際の工事や避難の判断には使えません。</p>
     </details>
-    <div class="worksBottom"><small>学習用の模型です。工事の配置は手帳に記録します。</small>${secondary("backBook", "防災手帳へ")}</div>
+    <div class="worksBottom"><small>学習用の模型です。工事の配置は手帳に記録します。</small>${walking ? secondary("close", "通りに戻る") : secondary("backBook", "防災手帳へ")}</div>
   `,
     "worksIntro " + climate.cue,
   );
@@ -23070,6 +23240,7 @@ const notebook = (() => {
     center: ["水防情報センター", "map"],
     sun: ["街の下見", "walk"],
     pack: ["持ち出し袋", "bag"],
+    workshop: ["まちづくり工房","home"],
     lab: ["雨の実験室", "rain"],
     relay: ["避難所の伝言", "book"],
   };
@@ -23215,6 +23386,7 @@ const notebook = (() => {
       studio: ["studio"],
       center: ["center"],
       pack: ["pack"],
+      workshop: ["workshop"],
       lab: ["lab"],
       sun: ["street", "home", "school", "campus"],
     };
@@ -23251,7 +23423,19 @@ const notebook = (() => {
       c.step = int(s.step, 0, 3);
       c.wrong = int(s.wrong, 0, 7);
     }
-    if (slot === "relay") c.step = int(s.step, 0, 3);
+    if(slot==="workshop"){
+      c.done=[0,1,2].filter(i=>Array.isArray(s.done) && s.done.includes(i));
+      const job=[0,1,2].find(i=>!c.done.includes(i)) ?? 0;
+      c.plan=rainWorks.valid(job,s.plan) ? s.plan : 0;
+    }
+    if (slot === "relay") {
+      // The earlier version always delivered the paper to Mom first.
+      c.step = int(s.step, 0, 3);
+      c.layout = int(s.layout, 0, 4);
+      c.read = c.step >= 2 || !!s.read;
+      c.sent = c.read ? int(s.sent ?? (c.step===3 ? 1 : 0),0,2) : 0;
+      c.paper = Number.isInteger(s.paper) && s.paper>=0 && s.paper<3 ? s.paper : -1;
+    }
     if (slot === "station") {
       c.step = s.area === "street" ? int(s.step, 0, 1) : int(s.step, 2, 3);
       c.reconsidered = !!s.reconsidered;
@@ -23348,7 +23532,7 @@ const notebook = (() => {
     if (changed) store();
   }
   function mode() {
-    if (walking.area === "pack" || walking.area === "lab") return walking.area;
+    if (practiceRoom.has(walking.area)) return walking.area;
     if (walking.area === "studio") return "studio";
     return walking.area === "center"
       ? "center"
@@ -23447,7 +23631,7 @@ const notebook = (() => {
     if (!s) return;
     dismiss();
     if (slot === "studio" && data.saved.sun?.time > s.time) s.stamps = data.saved.sun.stamps.slice();
-    if (slot === "studio" || slot === "center" || slot === "sun" || slot === "pack" || slot === "lab") return startWalk(false, s);
+    if (slot === "studio" || slot === "center" || slot === "sun" || practiceRoom.has(slot)) return startWalk(false, s);
     if (slot === "relay") return startRelay(s);
     if (slot === "camp") return startCamp(s);
     if (slot === "station") return startStation(s);
@@ -23497,6 +23681,7 @@ const notebook = (() => {
       center: "水防情報センター",
       campus: "防災教室",
       pack: "家族の荷造り",
+      workshop: "工事と雨の実験",
       lab: "模型の観測",
       library: "図書館",
       house: s.turning ? "上の階" : "階段のある家",
@@ -23559,7 +23744,7 @@ const notebook = (() => {
                     : k === "station"
                       ? stationSteps[s.step].title
                       : k === "relay"
-                        ? relaySteps[s.step].title
+                        ? (s.sent ? "１人に届いたよ" : s.read ? "給水の伝言" : "体育館の掲示")
                         : k === "sun"
                           ? "スタンプ " + s.stamps.filter(Boolean).length + " / 4　" + where(s)
                           : where(s);
@@ -23580,7 +23765,7 @@ const notebook = (() => {
     ${tokyoDesk.card()}
     ${bcNews.bookLink()}
     <div class="activityShelf">${packCard()}${rainLabCard()}${workshopCard()}${classCard()}${relayCard()}</div>
-    <details class="sideTrips"><summary>机で復習する</summary><div>${secondary("packDesk","持ち物カードで荷造り")}${secondary("labDesk","雨の模型を回して見る")}</div></details>
+    <details class="sideTrips"><summary>机で復習する</summary><div>${secondary("packDesk","持ち物カードで荷造り")}${secondary("labDesk","雨の模型を回して見る")}${secondary("workshopDesk","工房の模型と自由研究")}</div></details>
     </section>
     <section class="notebookSide" data-book-page="seals" hidden>
     <div class="bookHead">${tile("trophy", 37)}<b>あつめたバッジ　${data.earned.length} / ${seals.length}</b></div>
@@ -23802,6 +23987,10 @@ const notebook = (() => {
       });
     },
     practiceState(area) { return clean(area, data.saved[area]); },
+    visitRelay() {
+      if (data.saved.relay) return resume("relay");
+      startRelay();
+    },
     visitPractice(area) {
       if (walking) return walking.enter(area);
       if (data.saved[area]) return resume(area);
@@ -26494,11 +26683,12 @@ const fieldTrip = (() => {
 // The cursor only chooses a physical destination. Contact is measured from
 // the player's feet, so pointing, sticks and keys all play by the same rules.
 const practiceRoom = (() => {
-  const has = (area) => area === "pack" || area === "lab";
+  const has = (area) => area === "pack" || area === "lab" || area === "workshop";
   const navy = "#173457",
     green = "#067460",
     blue = "#10598d";
   function build(T, scene, kit, area) {
+    if (area === "workshop") return avenue.build(T, scene, kit);
     const pack = area === "pack",
       W = pack ? 4.08 : 4.68,
       D = 7.12;
@@ -26608,7 +26798,14 @@ const practiceRoom = (() => {
     const { group, targets } = town,
       note = workNote(root);
     const saved = notebook.practiceState(area);
-    const prior = area === "pack" ? notebook.prepared() : notebook.experiments();
+    const prior =
+      area === "pack"
+        ? notebook.prepared()
+        : area === "lab"
+          ? notebook.experiments()
+          : area === "workshop"
+            ? notebook.works().done
+            : [];
     const done = new Set(saved?.done ?? (prior.length === 3 ? [] : prior));
     if (done.size === 3) done.clear();
     let flash = "",
@@ -26621,7 +26818,15 @@ const practiceRoom = (() => {
       seconds = duration;
     };
     const cursor = workFloor(T, town, group, p, () =>
-      notice(area === "lab" ? "模型の手前が記録台だよ" : "通路から棚の品物を見てみよう"),
+      notice(
+        area === "lab"
+          ? "模型の手前が記録台だよ"
+          : area === "pack"
+            ? "通路から棚の品物を見てみよう"
+            : area === "relay"
+              ? "受付の横を通れるよ"
+              : "中央の道から工事の札へ歩こう",
+      ),
     );
     function sign(x, y, z, w, h, text, bg = navy, flat = true) {
       const label = studioSign(T, group, x, y, z, w, h, studioLabel(text, bg), 0, 384);
@@ -26640,14 +26845,17 @@ const practiceRoom = (() => {
       root.querySelector(".expedition h1").firstChild.textContent = info.title;
       root.querySelector(".expedition small").textContent = info.room;
       root.querySelector("#count").textContent = info.count;
-      if (walking && done.size < 3) notebook.save();
+      if (walking && !finished()) notebook.save();
     };
     const options = { T, town, kit, group, p, targets, sign, done, saved, notice, award, update };
-    const mission = area === "pack" ? stockroom(options) : experiment(options);
+    const mission = { pack: stockroom, lab: experiment, workshop: avenue.play, relay: playRelay }[area](
+      options,
+    );
+    const finished = () => (mission.finished ? mission.finished() : done.size === 3);
     function near() {
       const msg = seconds > 0 ? flash : mission.cue();
       if (note.textContent !== msg) note.textContent = msg;
-      return done.size === 3 ? mission.reward : null;
+      return finished() ? mission.reward : null;
     }
     return {
       book: mission.book,
@@ -26664,7 +26872,7 @@ const practiceRoom = (() => {
         return mission.status();
       },
       get finished() {
-        return done.size === 3;
+        return finished();
       },
       snapshot() {
         return { done: [...done], ...mission.snapshot() };
@@ -26686,7 +26894,7 @@ const practiceRoom = (() => {
         cursor.check(d, dt);
         seconds -= dt;
         mission.tick(dt);
-        if (done.size === 3) return;
+        if (finished()) return;
         if (d > 0.002) armed = true;
         if (!armed) return;
         const m = targets.find((v) => Math.abs(p.x - v.x) < v.dx && Math.abs(p.y - v.y) < v.dy);
@@ -27191,6 +27399,378 @@ const practiceRoom = (() => {
     };
   }
   return { has, build, activity };
+})();
+
+;
+"use strict";
+
+// Put the two parts of the original scale model on either side of a walkway.
+// Only their presentation changes. The six work sites still use the same
+// bits, prices, weather sequences, success criteria and water balance.
+const avenue = (() => {
+  const scale = 0.61;
+  const sides = [-1, 1];
+  const colors = ["#085d65", "#973e2a"];
+  const rowCode = ["Ａ", "Ｂ"];
+  const positions = [-4.77, -0.41, 6.16].map((x) => x * scale);
+  function build(T, scene, kit) {
+    const group = new T.Group(),
+      W = 6.85,
+      D = 8.54;
+    scene.add(group);
+    const streets = sides.map((s, j) => {
+      const row = new T.Group();
+      row.scale.set(scale, scale, -s * scale);
+      row.rotation.y = Math.PI / 2;
+      row.position.x = s * (0.57 + 10 * j * scale);
+      group.add(row);
+      return row;
+    });
+    const model = buildWorkshopScene(T, group, kit, streets);
+    const pieces = [
+      [0, 0, -0.48, 2 * W, 2 * D, 0.48, "8ebc70"],
+      [0, 0, 0.002, 1.22, 2 * D, 0.051, "586777"],
+    ];
+    for (const side of sides) {
+      const c = side < 0 ? "25d4c5" : "ff9462";
+      pieces.push([side * 2.63, 0, 0.067, 0.074, 16.96, 0.045, c]);
+      for (let k = -7; k <= 7; k++) {
+        pieces.push([side * 2.73, k * 1.15, 0.06, 0.14, 0.81, 0.092, "fff5d6"]);
+      }
+      for (let i = 0; i < 7; i++) {
+        const y = (i - 3) * 2.4;
+        pieces.push([side * 6.63, y, 0.01, 0.2, 2.32, 0.43, "396e5b"]);
+      }
+      // Short moving channels carry runoff to the low spots at the far end.
+      pieces.push([side * 2.95, 1.45, 0.064, 0.24, 9.56, 0.043, "3e515d"]);
+      for (const edge of [-0.15, 0.15])
+        pieces.push([side * 2.95 + edge, 1.45, 0.063, 0.049, 9.56, 0.097, "ddd2ab"]);
+    }
+    for (let i = -8; i <= 8; i++) pieces.push([0, i, 0.054, 0.075, 0.49, 0.016, "ffe191"]);
+    const rnd = seed(3101);
+    pieces.push([0, 0, -0.94, 102, 110, 0.44, "90c564"]);
+    for (const side of sides)
+      for (let n = -6; n <= 6; n++) {
+        const w = 2.46 + rnd(18) / 12,
+          h = 2.2 + rnd(48) / 10;
+        const x = side * (11.45 + rnd(37) / 10),
+          y = n * 3.92;
+        pieces.push(
+          [x, y, -0.5, w, 3.76, h, ["faf0cf", "deaf99", "b9d4d9"][rnd(3)]],
+          [x, y, h - 0.49, w + 0.26, 3.9, 0.25, "486484"],
+        );
+        for (let k = 0; k < Math.floor(h / 1.25); k++)
+          for (const t of [-1, 0, 1])
+            pieces.push([x - (side * w) / 2, y + t * 1.14, 0.055 + k * 1.25, 0.07, 0.68, 0.66, "4789a4"]);
+        const a = n * 2.2,
+          b = side * (10.86 + rnd(16) * 0.13);
+        pieces.push([a, b, -0.49, 0.31, 0.37, 1.84, "925642"]);
+        for (let k = 0; k < 3; k++)
+          pieces.push([
+            a,
+            b,
+            1 + k * 0.49,
+            1.78 - 0.39 * k,
+            1.68 - 0.41 * k,
+            0.68,
+            ["388556", "54b35a", "a1d45c"][k],
+          ]);
+      }
+    kit.batch(pieces, group);
+    return {
+      W,
+      D,
+      group,
+      model,
+      items: {},
+      targets: [],
+      obstacles: [
+        [-W, -2.7, -D, D],
+        [2.7, W, -D, D],
+        [-2.7, 2.7, 6.75, D],
+      ],
+      canStand: (x, y, r = 0.36) => Math.abs(x) < 2.7 - r && y > -D + 0.38 + r && y < 6.75 - r,
+      floor: () => 0.075,
+      height: () => 0,
+      cut() {},
+      animate() {},
+      obstructed: () => false,
+    };
+  }
+
+  function drops(T, group, side) {
+    const rng = seed(side + 476),
+      geo = new T.BufferGeometry(),
+      a = new T.Float32BufferAttribute(new Float32Array(200 * 6), 3);
+    for (let i = 0; i < a.array.length; i += 6) {
+      a.array[i] = a.array[i + 3] = side * (2.94 + rng(348) / 100);
+      a.array[i + 2] = a.array[i + 5] = rng(1460) / 100 - 7.9;
+    }
+    geo.setAttribute("position", a);
+    const lines = new T.LineSegments(
+      geo,
+      new T.LineBasicMaterial({ color: 0xb1f4ff, transparent: true, opacity: 0.82, depthWrite: false }),
+    );
+    group.add(lines);
+    lines.frustumCulled = false;
+    return (t, intensity) => {
+      lines.visible = intensity > 0 && !reduced.matches;
+      if (!lines.visible) return;
+      geo.setDrawRange(0, 80 * intensity);
+      for (let i = 0; i < a.array.length; i += 6) {
+        a.array[i + 1] = 4.7 - ((i * 0.195 + t * 8.8) % 4.42);
+        a.array[i + 4] = a.array[i + 1] - 0.265;
+      }
+      a.needsUpdate = true;
+    };
+  }
+  function play({ T, kit, town, group, targets, sign, done, saved, notice, update }) {
+    const { jobs, rows, lots, cost, model, won, valid } = rainWorks;
+    const book = "工事ノート";
+    const help =
+      "左右の通りで工事の札に止まろう。費用は札の数字。もう一度乗ると取り消せるよ。雨が降ったら、両方の通りの最大水量を見て、奥の検査台で確かめよう。";
+    const next = () => [0, 1, 2].find((i) => !done.has(i));
+    let job = next(),
+      plan = saved?.plan ?? 0,
+      run,
+      before,
+      elapsed = 0,
+      frame = -1,
+      clock = 0;
+    const rain = [],
+      flow = [],
+      meters = [],
+      flags = [];
+    const blue = "#153458",
+      green = "#00775f";
+    const caption = (a, b, bg) => (c, w, h) => {
+      c.fillStyle = bg;
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = "#fff8dd";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.font = "900 " + Math.round(h * 0.385) + "px Meiryo, sans-serif";
+      c.fillText(a, w / 2, h * 0.29, w * 0.94);
+      c.fillStyle = "#c8fafa";
+      c.font = "800 " + Math.round(h * 0.313) + "px Meiryo, sans-serif";
+      c.fillText(b, w / 2, h * 0.742, w * 0.95);
+    };
+    const effect = ["屋根の雨をためる", "ためて しみこむ", "毎回しみこむ"];
+    const pieces = [];
+    for (const [j, side] of sides.entries()) {
+      const x = side * 1.47;
+      const water = kit.batch([[0, 0, 0, 0.212, 9.45, 0.032, "21cbff"]], group, false);
+      water.position.set(side * 2.95, 0.114, -1.45);
+      const arrows = kit.batch(
+        Array.from({ length: 7 }, (_, i) => [0, i * 1.28, 0, 0.19, 0.26, 0.014, "cbfcff"]),
+        group,
+        false,
+      );
+      arrows.position.set(side * 2.95, 0.15, 2.91);
+      flow.push({ water, arrows });
+      rain.push(drops(T, group, side));
+      pieces.push(
+        [side * 2.19, 7.24, 0.071, 3.65, 0.27, 1.39, "1c3c51"],
+        [side * 2.19, 7.24, 1.472, 3.75, 0.32, 0.08, "fff2d2"],
+      );
+      meters.push(sign(side * 2.19, 7.085, 0.83, 3.53, 1.21, "", blue, false));
+      flags.push(sign(x, 1.73, 0.113, 2.46, 1.13, ""));
+      for (const [k, lot] of lots.entries()) {
+        const y = positions[k],
+          id = 3 * j + k;
+        pieces.push([x, y, 0.068, 2.32, 1.65, 0.056, "f8f6dd"]);
+        const badge = sign(x, y, 0.136, 2.22, 1.53, "");
+        targets.push({
+          id,
+          x,
+          y,
+          dx: 1.13,
+          dy: 0.81,
+          key: "lot" + id,
+          name: rowCode[j] + lot.short,
+          icon: lot.mark,
+          badge,
+        });
+      }
+    }
+    const desk = { x: 0, y: 5.75, dx: 1.3, dy: 0.81, key: "verify", name: "検査台", icon: "book" };
+    targets.push(desk);
+    const inspector = sign(0, desk.y, 0.152, 2.6, 1.38, "");
+    pieces.push([0, desk.y, 0.071, 2.71, 1.49, 0.063, "f6e4b9"]);
+    kit.batch(pieces, group);
+    function surface() {
+      const task = jobs[job];
+      elapsed = 0;
+      frame = -1;
+      town.model.configure(plan);
+      run = model(plan, task.rain);
+      before = model(0, task.rain);
+      for (const m of targets) {
+        if (m === desk) continue;
+        const lot = lots[m.id % 3];
+        m.found = !!(plan & (1 << m.id));
+        m.badge.render(
+          caption(
+            (m.found ? "✓ " : "") + lot.short + " " + lot.price,
+            m.found ? "もう一度で戻す" : effect[m.id % 3],
+            m.found ? green : colors[Math.floor(m.id / 3)],
+          ),
+        );
+      }
+      inspector.render(caption("検査台", "両方 " + task.limit + " 以下", blue));
+      for (const j of [0, 1]) {
+        const [rate, count] = task.rain[j];
+        flags[j].render(caption(rowCode[j] + " " + rows[j], "強さ" + rate + " × " + count + "回", "#2a3f54"));
+        meters[j].render(
+          caption(
+            rowCode[j] + " 最大 " + run.peaks[j],
+            "工事前 " + before.peaks[j],
+            run.peaks[j] <= task.limit ? green : "#9b4228",
+          ),
+        );
+      }
+      tick(0);
+    }
+    function tick(dt) {
+      // Show a short replay without blocking the next action. The two
+      // streets retain their own peak frames, including unequal storms.
+      elapsed += dt;
+      clock += dt;
+      const end = Math.max(...jobs[job].rain.map((t) => t[1]));
+      const turn = reduced.matches ? end : Math.min(end, Math.floor((elapsed * end) / 1.19));
+      const values = run.sequence.map((row, j) => row[Math.min(turn, jobs[job].rain[j][1])]);
+      if (frame !== turn) {
+        frame = turn;
+        town.model.update(values);
+      }
+      for (const [j, v] of values.entries()) {
+        const active = turn < jobs[job].rain[j][1];
+        rain[j](clock, active ? v.wet : 0);
+        const { water, arrows } = flow[j];
+        water.visible = arrows.visible = v.runoff > 0;
+        water.scale.x = Math.min(1, v.runoff / 9);
+        arrows.position.z = 2.91 - (((reduced.matches ? 0 : Math.min(1.55, elapsed)) * 2.8) % 1.28);
+      }
+    }
+    const result = () =>
+      "最大水量　Ａ " + run.peaks[0] + "　Ｂ " + run.peaks[1] + "　目標 " + jobs[job].limit + " 以下";
+    function cue() {
+      if (done.size === 3) return "まちづくり名人！　自由研究にも挑戦できるよ";
+      const prompt = won(job, plan)
+        ? "両方達成！　奥の検査台へ"
+        : !plan
+          ? "工事の札で止まろう。数字は費用だよ"
+          : cost(plan) === jobs[job].budget
+            ? "もう一度同じ札で工事を取り消せるよ"
+            : "水の多い通りで工事を試そう";
+      return result() + "\n" + prompt;
+    }
+    function visit(m) {
+      if (m === desk) {
+        if (!won(job, plan)) {
+          notice(
+            result() +
+              "\n" +
+              run.peaks
+                .map((v, j) => (v > jobs[job].limit ? rows[j] : ""))
+                .filter(Boolean)
+                .join("と") +
+              "を見直そう",
+            1.66,
+          );
+          tone(345, 0.075);
+          return;
+        }
+        done.add(job);
+        const record = notebook.works();
+        if (!record.done.includes(job)) record.done.push(job);
+        record.plans[job] = plan;
+        record.job = next() ?? 3;
+        notebook.setWorks(record);
+        tone(902, 0.135);
+        if (done.size === 3) {
+          desk.found = true;
+          inspector.render(studioLabel("✓ 検査完了", green));
+          notebook.complete("workshop");
+          say("worksBadge");
+        } else {
+          const prev = jobs[job].name;
+          job = next();
+          plan = 0;
+          surface();
+          notice("✓ " + prev + "をクリア！\n次は「" + jobs[job].name + "」　予算 " + jobs[job].budget, 1.4);
+          say(jobs[job].cue);
+        }
+      } else {
+        const candidate = plan ^ (1 << m.id);
+        if (!valid(job, candidate)) {
+          notice("予算が足りないよ\n✓の札で止まると費用が戻るよ", 1.58);
+          tone(325, 0.066);
+          return;
+        }
+        const side = Math.floor(m.id / 3);
+        const previous = run.peaks[side];
+        plan = candidate;
+        surface();
+        const changed = lots[m.id % 3];
+        const v = m.found ? changed.label + "を設置" : changed.label + "を取り消した";
+        const change =
+          "最大水量　" + previous + " → " + run.peaks[side] + "　目標 " + jobs[job].limit + " 以下";
+        notice(rows[side] + "　" + v + "\n" + change, 1.7);
+        tone(m.found ? 736 : 440, 0.075);
+      }
+      update();
+    }
+    function list() {
+      const task = jobs[job];
+      openSheet(
+        book,
+        `<p>${help}</p>
+      <div class="tripDiscover">${rows.map((r, j) => `<div>${tile(j ? "flag" : "home", 29)}<span><b>${rowCode[j]} ${r}　強さ${task.rain[j][0]} × ${task.rain[j][1]}回</b><br>最大水量　${before.peaks[j]} → ${run.peaks[j]}　目標${task.limit}以下</span></div>`).join("")}</div>
+      <details><summary>３つの工事の違い</summary>${lots.map((l) => `<p><b>${l.label}　費用${l.price}</b>　${l.hint}</p>`).join("")}<p>${task.tip}</p></details>
+      <p class="note">雨・費用・水量は学習用の例だよ。模型と自由研究では、別の配置も試せるよ。</p>
+      ${primary("close", "通りに戻る", "play")}${secondary("workshopDesk", "模型と自由研究を開く")}`,
+        false,
+      );
+    }
+    surface();
+    return {
+      book,
+      help,
+      list,
+      visit,
+      tick,
+      voice: () => jobs[job].cue,
+      reward: { icon: "home", action: "自由研究へ" },
+      inspect: () => openWorkshop(),
+      snapshot: () => ({ plan }),
+      status: () => ({
+        room: "まちづくり工房　" + (done.size === 3 ? "完了" : jobs[job].name),
+        title:
+          done.size === 3
+            ? "まちづくり名人"
+            : "予算 " + (jobs[job].budget - cost(plan)) + " / " + jobs[job].budget + "　",
+        count: done.size + " / 3",
+      }),
+      cue,
+      hit({ origin: o, direction: d }) {
+        if (d.y >= -0.02) return;
+        const t = (0.135 - o.y) / d.y;
+        const x = o.x + d.x * t,
+          y = -o.z - d.z * t;
+        const plate = targets.find((m) => Math.abs(m.x - x) < m.dx + 0.08 && Math.abs(m.y - y) < m.dy + 0.07);
+        if (plate) return plate;
+        // Touching a physical plot approaches its own sign, even after building.
+        if (Math.abs(x) > 2.66 && Math.abs(x) < 6.15) {
+          const side = Math.sign(x);
+          return targets.find(
+            (m) => Math.sign(m.x) === side && Math.abs(m.y - y) < (m.id % 3 === 0 ? 1.04 : 1.62),
+          );
+        }
+      },
+    };
+  }
+  return { build, play };
 })();
 
 ;
@@ -43744,8 +44324,8 @@ function stageShelf(learn = false) {
     ["wordQuest", "川のことば図鑑", "book", "声と模型で全16問"],
     ["packKit", "持ち出し袋", "bag", "棚を歩いて荷造り"],
     ["rainLab", "雨の実験室", "rain", "雨を操り、変化を記録"],
-    ["workshop", "まちづくり工房", "home", "水の流れを変えよう"],
-    ["relayInfo", "避難所の伝言", "book", "家族に知らせよう"],
+    ["workshop", "まちづくり工房", "home", "通りを歩いて工事しよう"],
+    ["relayInfo", "避難所の伝言", "book", "掲示を見て家族に届けよう"],
     ["start", "地図版で遊ぶ", "map", "雨や水位を見て判断"],
   ];
   const games = gallery
@@ -44878,9 +45458,10 @@ document.addEventListener("click", (e) => {
     return openJourney(key === "travel1" ? firstResult?.journey : g.journey);
   if (key === "packKit") return notebook.visitPractice("pack");
   if (key === "packDesk" || key === "tryCoats") return openPacking(key === "tryCoats");
-  if (key.startsWith("relay")) return relayCommand(key);
+  if (key === "relayInfo") return notebook.visitRelay();
   if (key.startsWith("class")) return schoolCommand(key);
-  if (key === "workshop") return openWorkshop();
+  if (key === "workshop") return notebook.visitPractice("workshop");
+  if (key === "workshopDesk") return openWorkshop();
   if (key === "rainLab") return notebook.visitPractice("lab");
   if (key === "labDesk") return openRainLab();
   if (notebook.command(key)) return;
@@ -44954,7 +45535,7 @@ if (location.hash === "#night") initStage(2, true, true);
 if (location.hash === "#camp") campIntro();
 if (location.hash === "#station") stationIntro();
 if (location.hash === "#school") schoolCommand("classInfo");
-if (location.hash === "#workshop") openWorkshop();
+if (location.hash === "#workshop") notebook.visitPractice("workshop");
 if (location.hash === "#lab") notebook.visitPractice("lab");
 if (location.hash === "#pack") notebook.visitPractice("pack");
-if (location.hash === "#relay") relayIntro();
+if (location.hash === "#relay") notebook.visitRelay();

@@ -5848,31 +5848,7 @@ dialog.campViewer {
     inset 0 -4px #88d4c2,
     0 2px #29615d;
 }
-.relayPoster {
-  display: grid;
-  color: white;
-  background: #135e7b;
-  border: 4px solid #c99a64;
-  box-shadow:
-    inset 0 0 0 3px #ffffff49,
-    0 4px #825632;
-  border-radius: 12px;
-  padding: 19px;
-  line-height: 1.6;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-}
-.relayPoster .tile {
-  grid-row: 1/3;
-  grid-column: 2;
-}
-.relayPoster span {
-  font-size: clamp(15px, 4vw, 21px);
-  color: #fff5ad;
-  font-weight: 900;
-}
-.relayMemo,
-.relayPreview {
+.relayMemo {
   background: repeating-linear-gradient(#fffadf 0 26px, #e3e4cc 26px 27px);
   padding: 15px 19px;
   border: 2px solid #b7975b;
@@ -5922,84 +5898,6 @@ dialog.campViewer {
 }
 .relayWords b {
   color: #0f5e84;
-}
-.relayMethods {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.relayMethods button,
-.relayBuilder button {
-  padding: 14px 4px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  border-radius: 13px;
-  background: #fff;
-  border: 2px solid #1a4465;
-  color: #13385a;
-  font-weight: 900;
-  box-shadow: 0 3px #1a4465;
-}
-.relayMethods button:hover,
-.relayBuilder button:hover {
-  background: #fff2bf;
-}
-.relayBuilder button[aria-pressed="true"] {
-  background: #135990;
-  color: white;
-}
-.relayFold summary {
-  cursor: pointer;
-  color: #155985;
-  font-weight: 900;
-  padding: 7px;
-}
-.relayRetry {
-  color: #a53b14;
-  font-weight: 800;
-}
-.relayBuilder fieldset {
-  min-width: 0;
-  margin: 0;
-  border: 0;
-  padding: 7px 0 11px;
-}
-.relayBuilder legend {
-  font-weight: 900;
-  padding: 0;
-}
-.relayBuilder fieldset div {
-  display: grid;
-  grid-template-columns: 1fr 1.38fr 1fr;
-  gap: 7px;
-}
-.relayBuilder button {
-  font-size: clamp(12px, 3.4vw, 16px);
-  padding: 10px 0;
-}
-.relayPreview {
-  line-height: 2.1;
-  font-weight: 900;
-  text-align: center;
-  padding: 13px 8px;
-  font-size: clamp(14px, 3.7vw, 17px);
-}
-.relayPreview span {
-  padding: 3px 6px;
-  color: #134e85;
-  border-bottom: 3px solid #ecb228;
-}
-.spokenNote {
-  background: #e9faff;
-  border-color: #1c577c;
-  box-shadow: 0 3px #17567e;
-  border-radius: 20px;
-}
-#sendRelay:disabled {
-  opacity: 0.6;
 }
 .relayThanks {
   display: grid;
@@ -14642,6 +14540,34 @@ dialog.tnWorld.hkWide {
   .walkView .workNote {
     font-size: 13px;
     padding: 5px 8px;
+  }
+}
+
+/* Keep both ends of the street or gym tappable on short wide screens. */
+@media (max-height: 560px) and (min-aspect-ratio: 8/5) {
+  .walkView.pocketTrip.atWork.twoAisles .workDock {
+    inset: 0;
+    width: auto;
+    transform: none;
+  }
+  .walkView.pocketTrip.atWork.twoAisles .workDock .spoken,
+  .walkView.pocketTrip.atWork.twoAisles .workNote {
+    position: absolute;
+    max-width: min(25vw, 228px);
+    font-size: clamp(12px, 3.4dvh, 14px);
+    padding: 6px 8px;
+    line-height: 1.36;
+  }
+  .walkView.pocketTrip.atWork.twoAisles .workDock .spoken {
+    top: calc(var(--phoneT, 10px) + 68px);
+    left: var(--phoneL, 12px);
+    bottom: auto;
+    text-align: left;
+  }
+  .walkView.pocketTrip.atWork.twoAisles .workNote {
+    right: var(--phoneR, 12px);
+    top: calc(var(--phoneT, 10px) + var(--radar, 100px) + 66px);
+    white-space: pre-line;
   }
 }
 
