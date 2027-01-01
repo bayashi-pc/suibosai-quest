@@ -14563,6 +14563,68 @@ dialog.tnWorld.hkWide {
   }
 }
 
+.walkView.atWork :is(.markerLayer, .guideGo, .keyguide, .touchlook),
+.walkView:not(.atWork) .workDock,
+.walkView.expanded .workDock {
+  display: none !important;
+}
+.walkView .workDock {
+  position: absolute;
+  pointer-events: none;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  bottom: calc(48px + env(safe-area-inset-bottom));
+  width: min(calc(100% - 390px), 510px);
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 6px;
+}
+.walkView .workNote {
+  background: #102743ef;
+  border: 2px solid #87d3e1;
+  box-shadow: 0 3px 0 #08193480;
+  color: #fffaf1;
+  border-radius: 12px;
+  padding: 7px 12px;
+  font-weight: 800;
+  font-size: clamp(13px, 2.1vmin, 17px);
+  line-height: 1.45;
+  white-space: pre-line;
+  width: max-content;
+  text-align: center;
+  max-width: 100%;
+  text-wrap: balance;
+}
+.walkView.pocketTrip.atWork .workDock .spoken {
+  position: static;
+  transform: none;
+  max-width: 100%;
+  font-size: clamp(12px, 1.93vmin, 16px);
+  line-height: 1.45;
+}
+@media (max-width: 900px), (max-height: 560px) {
+  .walkView .workDock {
+    bottom: calc(var(--phoneB, 10px) + var(--lever, 105px) + 10px);
+    width: min(94%, 490px);
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .walkView .workDock {
+    left: calc(var(--phoneL, 12px) + var(--lever, 90px) + 6px);
+    right: calc(var(--phoneR, 12px) + var(--actionW, 182px) + 6px);
+    width: auto;
+    transform: none;
+    bottom: var(--phoneB, 12px);
+    gap: 3px;
+  }
+  .walkView .workNote {
+    font-size: 13px;
+    padding: 5px 8px;
+  }
+}
+
 .wdEntry {
   display: flex;
   gap: 13px;
