@@ -1370,7 +1370,7 @@ function firstSteps() {
     "遊び方",
     `<div class="firstSteps">
     <div>${tile("home", 37)}<p><b>自宅からスタート</b>テレビで川を見て、スマホ・薬・飲み水を準備しよう。持ち物を探すときは、ハルをタップしてみてね。</p></div>
-    <div>${tile("walk", 37)}<p><b>黄色のボタンで歩こう</b>目印まで歩いたら、もう一度押すと調べられるよ。左下のスティックで自由に歩いてもいいよ。</p></div>
+    <div>${tile("walk", 37)}<p><b>景色を見て歩こう</b>床や道を押すか、左下のスティックで歩こう。気になる物に近づいたら調べてみよう。</p></div>
     <div>${tile("flag", 37)}<p><b>高台の学校がゴール</b>玄関で道を選ぼう。学校で受付をしたら、緑のマットへ。</p></div>
    </div>
    <p class="note">これは訓練だよ。実際に危険が迫ったら、荷物や情報を待たずに安全を優先してね。</p>
@@ -5258,22 +5258,8 @@ three/build/three.module.js:
 ;
 "use strict";
 
-// Walking and the camera have separate coordinates. The guide can lead the
-// player around a corner without turning the whole room around them.
+// Walking never turns the view. Rotation is requested explicitly with R or the view control.
 const walkCamera = (() => {
-  const key = "mizubousai.camera.turn";
-  let autoTurn = false;
-  try {
-    autoTurn = localStorage.getItem(key) === "yes";
-  } catch {}
-  function toggle(button) {
-    autoTurn = !autoTurn;
-    try {
-      localStorage.setItem(key, autoTurn ? "yes" : "no");
-    } catch {}
-    button.setAttribute("aria-pressed", String(autoTurn));
-    button.querySelector("b").textContent = autoTurn ? "ON" : "OFF";
-  }
   function rotate(yaw, target, dt, manual = false) {
     const a = Math.atan2(Math.sin(target - yaw), Math.cos(target - yaw));
     const cap = (manual ? 2.5 : 1.38) * dt;
@@ -5308,11 +5294,7 @@ const walkCamera = (() => {
   return {
     pivot,
     rotate,
-    toggle,
     clearance,
-    get autoTurn() {
-      return autoTurn;
-    },
   };
 })();
 
@@ -5771,7 +5753,7 @@ const streetChoices = (() => {
       "</small></div></div>"
     );
   }
-  function create({ T, root, streets, exterior, p, second, message, assist, point }) {
+  function create({ T, root, streets, exterior, p, second, message, point }) {
     const state = (g.crossing = clean(g.crossing, g.id) || {
       layout: roadFork.roll(second),
       done: 0,
@@ -5951,55 +5933,12 @@ const streetChoices = (() => {
       if (second && y > 20.76 - r && y < 22.72 + r && x > 7.94 - r && x < 16.06 + r) return false;
       return true;
     };
-    const lines = [
-      [
-        [17.5, -16.47],
-        [forkX, -16.47],
-        [forkX, -13.5],
-      ],
-      [
-        [walkX, -11.57],
-        [walkX, -5.48],
-        [20.64, 1],
-      ],
-      [[20.64, 18.83], ...(second ? [[12, 18.83]] : [])],
-      second
-        ? [[gateX(gateSide), 20.04]]
-        : [
-            [20.64, school.y],
-            [school.x, school.y],
-          ],
-    ];
-    // One continuous assisted walk from the fork to the main entrance in the rain.
-    if (!second) lines[1].push(...lines.splice(2).flat());
-    const segments = lines.map((line, index) => {
-      const marks = [];
-      let a = index ? lines[index - 1].at(-1) : null;
-      for (const [x, y] of line) {
-        if (a) {
-          const dx = x - a[0],
-            dy = y - a[1],
-            d = Math.hypot(dx, dy);
-          for (let step = 1.2; step < d - 0.35; step += 3.09)
-            for (let j = -3; j <= 3; j++) {
-              const l = step + 0.27 - Math.abs(j) * 0.127,
-                u = a[0] + (l * dx + j * 0.137 * dy) / d,
-                v = a[1] + (l * dy - j * 0.137 * dx) / d;
-              marks.push([u, v, exterior.height(u, v) + 0.176, 0.184, 0.184, 0.041, "ffeb4a"]);
-            }
-        }
-        a = [x, y];
-      }
-      return marks.length ? batch(marks, group, false) : null;
-    });
-    const currentPath = () => lines.slice(0, state.done + 1).flat();
-    exterior.streetPath = currentPath;
     function sync() {
       group.visible = !!g.departed;
       if (!group.visible) return;
       exterior.arrows.visible = false;
       school.disabled = pending();
-      school.ring.visible = !school.disabled;
+      school.ring.visible = false;
       if (second && !school.disabled) {
         school.x = gateX(gateSide);
         school.y = 20.04;
@@ -6011,24 +5950,13 @@ const streetChoices = (() => {
           school.pin.setAttribute("aria-label", school.pin.title);
         }
       }
-      segments.forEach((m, i) => {
-        if (m) m.visible = i === state.done;
-      });
     }
-    // All guide waypoints stop on neutral ground. A route only becomes
-    // available after the player's feet have crossed its entrance.
-    const corner = { x: forkX, y: -16.47 },
-      fork = { x: forkX, y: -13.5 },
-      exit = { x: walkX, y: -5.41 },
-      foot = { x: 20.64, y: 1.41 },
-      crest = { x: 20.64, y: 18.83 },
-      yard = { x: 12, y: 18.83 };
+    const fork = {x:forkX, y:-13.5};
     if (point?.area === "street" && !state.done && point.y > -11.24)
       Object.assign(point, { ...fork, yaw: 0 });
     let field = "",
       target = null,
-      blocked = false,
-      resume = false;
+      blocked = false;
     const note = document.createElement("aside");
     note.className = "streetNote";
     note.hidden = true;
@@ -6041,25 +5969,6 @@ const streetChoices = (() => {
     reticle.rotation.x = -Math.PI / 2;
     reticle.visible = false;
     group.add(reticle);
-    function goal() {
-      if (field) return null;
-      if (!state.done) return p.y < -15.32 && p.x < 20.48 ? corner : fork;
-      if (p.y < -5.6) return exit;
-      if (second && state.done === 1) return foot;
-      if (p.y < 18.56) return crest;
-      return pending() ? yard : school;
-    }
-    const stopName = () =>
-      second ? ["分岐", "坂道", "校門", gateName(gateSide)][state.done] : state.done ? "学校" : "分岐";
-    function direction() {
-      const t = goal();
-      if (!t) return [p.x, p.y + 1, "正面を見る"];
-      return [
-        t.x,
-        t.y,
-        t === corner ? "交差点" : t === exit ? lanes[lane] : t === crest ? "坂の上" : stopName(),
-      ];
-    }
     const scenery = {
       fork: (lane ? "左の道" : "右の道") + situation.alt,
       yard: [0, 1]
@@ -6096,11 +6005,8 @@ const streetChoices = (() => {
       cancel();
       field = next;
       note.hidden = !field;
-      if (segments[state.done]) segments[state.done].visible = !field;
       if (field) {
         root.dataset.junction = field;
-        resume = assist.running;
-        assist.set(false);
         const atWall = field === "yard" ? p.y > 19.8 : p.y > -11.55;
         hint(
           atWall &&
@@ -6110,7 +6016,6 @@ const streetChoices = (() => {
         notebook.save();
       } else {
         delete root.dataset.junction;
-        resume = false;
       }
     }
     // A tap is projected onto the actual street in world coordinates, even
@@ -6140,14 +6045,12 @@ const streetChoices = (() => {
       reticle.visible = true;
     }
     function complete(label, text) {
-      const guided = (resume && !!target) || assist.running;
       log(label, (state.retry & (1 << state.done) ? "道を変えて、" : "") + text);
       state.done++;
       zone("");
       sync();
       notebook.save();
       tripFeedback.choice(true);
-      if (guided) assist.set(true);
     }
     function check(dx, dy) {
       if (!g.departed || !pending()) return;
@@ -6162,12 +6065,10 @@ const streetChoices = (() => {
         return;
       }
       const gate = state.done === 2;
-      const at = gate ? yard : fork;
-      const centered = Math.hypot(p.x - at.x, p.y - at.y) < 0.16;
       const close = gate
         ? p.y > 18.3 && Math.abs(p.x - 12) < 3.3
         : p.y >= -14.38 && Math.abs(p.x - forkX) < 3.46;
-      if (!field && (assist.running ? centered : close)) zone(gate ? "yard" : "fork");
+      if (!field && close) zone(gate ? "yard" : "fork");
       if (!field) return;
       const away = gate ? p.y < 18 || Math.abs(p.x - 12) > 4.15 : p.y < -14.99 || Math.abs(p.x - forkX) > 4;
       if (away) return zone("");
@@ -6208,9 +6109,6 @@ const streetChoices = (() => {
       frame,
       weather,
       sync,
-      goal,
-      stopName,
-      direction,
       check,
       walkTo,
       cancel,
@@ -7320,11 +7218,11 @@ function makePawScout(T, scene, root, dog, pup, player, eye, on, follow) {
           ? "♥"
           : pawMark(17) +
             "<span>" +
-            (mode === "found" ? "ついていく" : mode === "looking" ? "くんくん…" : "ハルにお願い") +
+            (mode === "found" ? "ここだよ！" : mode === "looking" ? "くんくん…" : "ハルにお願い") +
             "</span>";
       bubble.setAttribute(
         "aria-label",
-        mode === "happy" ? "ハルが喜んでいる" : mode === "invite" ? "ハルに探してもらう" : "ハルについていく",
+        mode === "happy" ? "ハルが喜んでいる" : mode === "invite" ? "ハルに探してもらう" : "ハルが見つけた場所",
       );
     }
     const half = mode === "happy" ? 25 : Math.max(63, Math.ceil(bubble.offsetWidth / 2) + 6);
@@ -7910,6 +7808,7 @@ function buildTown(T, scene, wet, second, indoorsOnly = false) {
   }
   sign(16.34, -3.09, 0.09, second ? "↖ 高台の学校" : "高台の学校 ↗", 1);
   sign(-1.58, 4.42, 0.13, second ? "月灯橋 →" : "← 星渡橋", 1);
+  if (wet) sign(20.23, 22.74, plateau - .58, second ? "高台小学校 →" : "← 高台小学校", 1);
   sign(24.82, 18.81, plateau + 0.12, second ? "避難場所 →" : "← 避難場所", 1);
   // Tokyo skyline and silhouette beyond the playable blocks.
   for (let i = 0; i < 60; i++) {
@@ -8437,7 +8336,7 @@ function reviewDialogue() {
 // use this bus. They feed the same mute and visibility controls as speech.
 let roomSounds = true;
 function landscapeSettings() {
-  return `<div class="soundscape"><button data-act="autoTurn" aria-pressed="${walkCamera.autoTurn}">案内中のカメラ自動回転 <b>${walkCamera.autoTurn ? "ON" : "OFF"}</b></button>
+  return `<div class="soundscape">
     <button data-act="roomSounds" aria-pressed="${roomSounds}">３Ｄの環境音・足音 <b>${roomSounds ? "ON" : "OFF"}</b></button>
     <button data-act="captionToggle" aria-pressed="${showCaptions}">３Ｄ歩行中の字幕 <b>${showCaptions ? "ON" : "OFF"}</b></button>
     ${voiceGuide.controls(true)}<label>声の音量<input type="range" min="10" max="100" value="${Math.round(voiceVolume * 100)}" id="voiceLevel"><output>${Math.round(voiceVolume * 100)}%</output></label></div>`;
@@ -9213,12 +9112,8 @@ function makeAtlas(root, exterior, wet) {
         ? "自宅の階段"
         : area === "pack" ? "持ち物の棚" : area === "survey" ? "観測デッキ" : roomTitle[area] + (area === "street" ? "の地図" : "の中");
       summary.textContent = street ? "街の地図" : nightMode ? "階段" : roomTitle[area];
-      const parts = [],
-        buttons = [];
-      // Choose destinations only on the same walkable floor. Never direct
-      // the player down to a river during a storm.
+      const parts = [];
       const atWork = site.relay || (!wet && (practiceRoom.has(area) || ["street","campus","center","studio"].includes(area)));
-      const selectable = detail && !atWork && !city && !nightMode && !(street && wet);
       function rect(x, y, w, d, fill, stroke = "none", sw = 0, r = 0) {
         parts.push(
           `<rect x="${fixed(u(x) - (w * scale) / 2)}" y="${fixed(v(y) - (d * scale) / 2)}" width="${fixed(w * scale)}" height="${fixed(d * scale)}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`,
@@ -9302,10 +9197,11 @@ function makeAtlas(root, exterior, wet) {
           rect(0, 0, site.W * 2, site.D * 2, "#cae6f1");
           rect(0, -1.94, 6.69, 0.12, "#288f9c");
         } else if (area === "school") {
+          const bayX = site.bays?.find(b=>b.mine)?.x ?? 3.41;
           for (const x of [-5.58, -3.41, 3.41, 5.58])
             for (const y of [-3.49, 0.12, 3.65]) {
               if (site.relay && Math.abs(x)<4) continue;
-              rect(x, y, 1.95, 3.11, x === 3.41 && y === 0.12 ? "#1ab88f" : "#4692c8", "#fff7da", 2, 3);
+              rect(x, y, 1.95, 3.11, x === bayX && y === 0.12 ? "#1ab88f" : "#4692c8", "#fff7da", 2, 3);
               rect(x, y + 1.08, 1.09, 0.43, "#fffef7");
             }
           rect(0, -5.95, 3.14, 1.67, "#2484b2");
@@ -9385,11 +9281,6 @@ function makeAtlas(root, exterior, wet) {
           y = v(m.y),
           isFound = !!m.found;
         const size = detail ? 28 : 34;
-        if (selectable && !m.disabled) {
-          buttons.push(
-            `<button data-act="target${site.targets.indexOf(m)}" aria-label="${m.name}へ案内する" style="left:${x / 4.8}%;top:${y / 4.8}%"></button>`,
-          );
-        }
         const fill = isFound ? "#63e5b6" : atWork ? "#9edaff" : m.key === "flood" ? "#ff7b69" : "#ffde44";
         parts.push(
           `<circle cx="${x}" cy="${y}" r="${size * 0.62}" fill="${fill}" stroke="#112e4b" stroke-width="3"/>`,
@@ -9403,7 +9294,7 @@ function makeAtlas(root, exterior, wet) {
           const below = (m.key === "exit" && area === "school") || (m.key === "campus" && area === "studio");
           textAt(
             area === "pack" || riverPark.has(area) || (area==="workshop" && m.x) ? x + Math.sign(m.x)*90 : Math.max(60, Math.min(420, x)),
-            area === "pack" || riverPark.has(area) || (area==="workshop" && m.x) ? y + 6 : below ? y + 45 : y - (selectable ? 40 : 26),
+            area === "pack" || riverPark.has(area) || (area==="workshop" && m.x) ? y + 6 : below ? y + 45 : y - 26,
             (isFound ? "✓ " : "") + (site.relay && m.index!==undefined ? "紙 "+(m.slot+1) : m.name),
             site.relay ? 16 : 17,
           );
@@ -9413,9 +9304,7 @@ function makeAtlas(root, exterior, wet) {
         '<g id="atlasCursor"><circle r="24" fill="#fff" stroke="#112746" stroke-width="4"/><path d="M0 -22 L15 14 L0 8 L-15 14Z" fill="#0079fa" stroke="#064489" stroke-width="2"/></g><g id="atlasCaption"><rect x="-39" y="-13" width="78" height="26" rx="8" fill="#0b3471"/><text text-anchor="middle" y="6" font-size="16" font-weight="900" fill="#fff">現在地</text></g>',
       );
       choices.hidden = !detail;
-      const info = buttons.length
-        ? "光るマークを押すと、そこまで案内するよ"
-        : nightMode
+      const info = nightMode
           ? "青い矢印が現在地。階段や部屋を見比べよう"
           : city
             ? "青い矢印が今いる建物だよ"
@@ -9429,8 +9318,8 @@ function makeAtlas(root, exterior, wet) {
                 area === "lab" ? "手前は雨のスイッチ、模型の前は記録台だよ" :
                 area === "campus" ? "青い矢印が現在地。展示と床の札を見よう" :
                 "青い矢印が現在地。机と手がかりを探そう"
-            : exterior.streetPath ? "黄色の線は次の目印まで。道は自分で選ぼう" : "黄色の道をたどって高台へ";
-      choices.innerHTML = detail ? buttons.join("") + "<span>" + info + "</span>" : "";
+            : "青い矢印が現在地。地図と景色を見比べよう";
+      choices.innerHTML = detail ? "<span>" + info + "</span>" : "";
       svg.innerHTML = parts.join("");
       cursor = svg.querySelector("#atlasCursor");
       caption = svg.querySelector("#atlasCaption");
@@ -9449,14 +9338,7 @@ function makeAtlas(root, exterior, wet) {
     );
     caption.style.display = detail ? "" : "none";
     let points = city ? [] : route.map((pt) => [pt.x, pt.y]);
-    if (street && wet && area === "street")
-      points = exterior.streetPath?.() ?? [
-        [12.45, -16.5],
-        [20, -16.5],
-        [20, 20],
-        [12, 20.9],
-      ];
-    else if (nightMode) points = [];
+    if (nightMode) points = [];
     else if (points.length) points.unshift([shown.x, shown.y]);
     const d = points.map(([x, y], i) => (i ? "L" : "M") + u(x) + " " + v(y)).join(" ");
     under.setAttribute("d", d);
@@ -10570,6 +10452,8 @@ function saveFamilySheet() {
 "use strict";
 // Coordinates and furniture collision use the outdoor grid in metres.
 function buildInterior(T, scene, exterior, area, wet) {
+  // The two drills use different gym layouts. Match the ticket, not a remembered turn.
+  const baySide = wet && !g.relay && g.id === 2 ? -1 : 1;
   const gym = area === "school",
     W = gym ? 8 : 6,
     D = gym ? 7 : 5,
@@ -10578,6 +10462,7 @@ function buildInterior(T, scene, exterior, area, wet) {
     obstacles = [],
     contacts = [],
     targets = [],
+    bays = [],
     walls = [],
     items = {};
   scene.add(group);
@@ -10929,9 +10814,15 @@ function buildInterior(T, scene, exterior, area, wet) {
     for (const x of [-5.58, -3.41, 3.41, 5.58]) {
       for (const y of [-3.49, 0.12, 3.65]) {
         if (wet && g.relay && Math.abs(x)<4) continue;
-        const mine = x === 3.41 && y === 0.12;
+        const mine = x === baySide * 3.41 && y === 0.12;
         rug(x, y, 1.95, 3.11, mine ? "24af98" : "5593cd", mine ? "ffe225" : "fff5d8");
         b(x, y + 1.08, 0.04, 1.09, 0.43, 0.13, white);
+        if (wet && !g.relay) {
+          const row = y < 0 ? "１" : y > 2 ? "３" : "２";
+          const name = (x * baySide < 0 ? "Ａ" : "Ｂ") + "－" + (Math.abs(x) < 4 ? row : ["４","５","６"][y<0?0:y>2?2:1]);
+          const label = mine ? null : sign(x, y+1.44, .73, 1.46, .54, name, "#34567b");
+          bays.push({x,y,mine,name,label});
+        }
         if (!mine) {
           b(x, y - 0.71, 0.045, 1.66, 1.25, 0.156, "94cfec");
           b(x, y - 0.29, 0.204, 1.68, 0.19, 0.031, white);
@@ -10954,9 +10845,9 @@ function buildInterior(T, scene, exterior, area, wet) {
       block(t * 4.65, 6.16, 3.68, 1);
     }
     const relay = wet && g.relay;
-    person(-5.33, 1.1, "ef7448", dark);
-    person(relay ? -3.95 : -3.67, relay ? -2.94 : -2.48, mint, "646180");
-    person(relay ? 3.95 : 5.64, relay ? -2.94 : -2.38, relay ? "0e989e" : "fd9956", "342128");
+    person(-5.33 * baySide, 1.1, "ef7448", dark);
+    person(relay ? -3.95 : -3.67 * baySide, relay ? -2.94 : -2.48, mint, "646180");
+    person(relay ? 3.95 : 5.64 * baySide, relay ? -2.94 : -2.38, relay ? "0e989e" : "fd9956", "342128");
     const shift = relay ? 1.19 : 0;
     person(0, 3.98+shift, "1d987f", "492d31", true);
     table(0, 3.16+shift, 3.67, 1, 1.04);
@@ -10995,7 +10886,7 @@ function buildInterior(T, scene, exterior, area, wet) {
       ]);
       items.note.visible=false;
     } else {
-      target("mat", 3.41, 0.12, "Ｂ－２", "flag", wet ? "避難を完了する" : "避難スペースを調べる", 1.36);
+      target("mat", 3.41 * baySide, 0.12, "Ｂ－２", "flag", wet ? "避難を完了する" : "避難スペースを調べる", 1.36);
       target("exit", 0, -6.14, "出入口", "walk", "外に出る");
       if (!wet) {
         b(-7.68, -5.78, 0.03, 0.21, 1.95, 3, "7b4d38");
@@ -11026,6 +10917,7 @@ function buildInterior(T, scene, exterior, area, wet) {
   return {
     group,
     targets,
+    bays,
     obstacles,
     items,
     W,
@@ -13497,7 +13389,7 @@ function campTasks() {
     `
  <p>${task.info}</p>
  <ol class="stationTasks">${campSteps.map((s, i) => `<li class="${i === g.step ? "now" : i < g.step ? "done" : ""}"><b>${i < g.step ? icon("check", 20) : i + 1}</b>${s.title}</li>`).join("")}</ol>
- ${primary("stationFocus", g.step===2 && !g.trail?.passed ? "正面を見る" : "進む方を向く", "center")}${secondary("stationMap", "地図で見る")}`,
+ ${primary("stationFocus", "正面を見る", "center")}${secondary("stationMap", "地図で見る")}`,
     task.cue,
   );
 }
@@ -14592,7 +14484,7 @@ function stationTasks() {
     `
    <div class="stationNotice">${tile(m.icon, 32)}<span>${m.info}</span></div>
    <ol class="stationTasks">${stationSteps.map((s, i) => `<li class="${i === g.step ? "now" : i < g.step ? "done" : ""}"><b>${i < g.step ? icon("check", 20) : i + 1}</b>${s.title}</li>`).join("")}</ol>
-   ${primary("stationFocus", g.step===1 && !g.trail?.passed ? "正面を見る" : "行く方を向く", "center")}${secondary("stationMap", "地図で見る")}`,
+   ${primary("stationFocus", "正面を見る", "center")}${secondary("stationMap", "地図で見る")}`,
     ["staHelp", g.trail?.passed ? "staHill" : "staClerk staOpen", "staInside", "staLadder"][g.step],
   );
 }
@@ -14750,8 +14642,7 @@ function stationAtlas(root, camp = false) {
   function update({ area, player, detail, city, route, town }) {
     const inside = area === "library",
       interior = inside && !city;
-    const xy = camp ? valleyXY : interior ? libraryXY : plazaXY,
-      goal = town.targets.find((m) => !m.disabled);
+    const xy = camp ? valleyXY : interior ? libraryXY : plazaXY;
     const choosing = !!root.dataset.junction;
     const next = [inside, detail, city, g.step, choosing].join(":");
     if (next !== cache) {
@@ -14765,19 +14656,8 @@ function stationAtlas(root, camp = false) {
       let mark = "";
       nav.hidden = !detail;
       nav.innerHTML = detail
-        ? `<span>${city ? "青い矢印が今いる建物だよ" : choosing ? "青い矢印が現在地。道を見比べよう" : "黄色いマークが次の目的地だよ"}</span>`
+        ? `<span>${city ? "青い矢印が今いる建物だよ" : "青い矢印が現在地。道を見比べよう"}</span>`
         : "";
-      if (!city && goal && !choosing) {
-        const [x, y] = xy(goal.x, goal.y);
-        mark =
-          `<circle cx="${x}" cy="${y}" r="19" fill="#ffde31" stroke="#112b50" stroke-width="4"/>` +
-          tile(goal.icon, 28).replace("<svg ", `<svg x="${x - 14}" y="${y - 14}" `);
-        if (detail)
-          nav.insertAdjacentHTML(
-            "beforeend",
-            `<button data-act="target${town.targets.indexOf(goal)}" aria-label="${goal.name}へ案内する" style="left:${x / 4.8}%;top:${y / 4.8}%"></button>`,
-          );
-      }
       svg.innerHTML =
         plan(interior, detail) +
         `<path id="atlasUnder" fill="none" stroke="#142950" stroke-width="13" stroke-linejoin="round"/><path id="atlasPath" fill="none" stroke="#ffdb26" stroke-width="7" stroke-linejoin="round"/>${mark}<g id="atlasCursor"><circle r="22" fill="white" stroke="#172949" stroke-width="4"/><path d="M0 -21L15 13L0 8L-15 13Z" fill="#1077ed" stroke="#024893" stroke-width="2"/></g><g id="atlasCaption"><rect x="-40" y="-14" width="80" height="27" rx="7" fill="#0d3663"/><text y="6" text-anchor="middle" font-weight="900" font-size="17" fill="#fff">現在地</text></g>`;
@@ -14932,7 +14812,7 @@ const fieldRoutes = (() => {
     }
     function sync() {
       choosing = g.step === step && !state.passed;
-      exterior.way.visible = g.step === step && !choosing;
+      exterior.way.visible = false;
       note.hidden = !choosing;
       cancel();
       if (choosing) {
@@ -15012,12 +14892,10 @@ const fieldRoutes = (() => {
       if (!choosing) return;
       if (camp ? p.x > 6.06 && p.y > 2 && p.y < 5.5 : p.x > 3.18 && p.y > -15.45 && p.y < -8.95) {
         state.passed = true;
-        const tapped = !!target;
         sync();
         tripFeedback.choice(true);
         pass();
         notebook.save();
-        if (tapped) assist.set(true);
         return;
       }
       if (Math.abs(dx) + Math.abs(dy) < 0.001) {
@@ -15399,16 +15277,8 @@ function playRelay({ T, town, kit, group, p, targets, sign, saved, notice, updat
 ;
 "use strict";
 
-// Assisted movement uses the same collision-tested waypoints as the guide.
-// It follows the path; it never confirms a decision or opens a door.
-function makeAssistedWalk(root, player, on) {
-  const button = root.querySelector(".guideGo");
-  const label = button.querySelector("span");
-  let nextLabel = "歩く";
-  function setDestination(name) {
-    nextLabel = name ? name + "へ歩く" : "歩く";
-    if (!running && label.textContent !== nextLabel) label.textContent = nextLabel;
-  }
+// Only used for a specific object the player touched in a furnished room.
+function makeAssistedWalk(root, player) {
   let running = false,
     destination = null,
     geometry = null,
@@ -15417,8 +15287,6 @@ function makeAssistedWalk(root, player, on) {
   function set(value) {
     if (running === value) return;
     running = value;
-    button.setAttribute("aria-pressed", String(running));
-    label.textContent = running ? "止まる" : nextLabel;
     root.classList.toggle("following", running);
     destination = geometry = guide = null;
     blockedFor = 0;
@@ -15447,8 +15315,6 @@ function makeAssistedWalk(root, player, on) {
     }
   }
   return {
-    button,
-    destination: setDestination,
     set,
     direction,
     noteProgress,
@@ -15456,6 +15322,50 @@ function makeAssistedWalk(root, player, on) {
       return running;
     },
   };
+}
+
+// Trace the tapped floor in world coordinates, including slopes and stairs.
+// The cursor is a destination, never a route. Collision checks stay in advancePlayer.
+function makeGroundWalk(T, scene, p, message) {
+  const ring = new T.Mesh(new T.RingGeometry(.17, .245, 24),
+    new T.MeshBasicMaterial({color:0x4af7ff, side:T.DoubleSide}));
+  ring.rotation.x = -Math.PI / 2;
+  ring.visible = false;
+  scene.add(ring);
+  let target = null, stalled = 0;
+  function cancel() {
+    target = null;
+    stalled = 0;
+    ring.visible = false;
+  }
+  function walkTo({origin:o, direction:d}, town, mirror) {
+    cancel();
+    if (d.y >= -.01) return;
+    const x = t => (o.x + d.x*t)*mirror, y = t => -o.z - d.z*t;
+    const above = t => o.y + d.y*t > town.floor(x(t),y(t)) + .075;
+    let hi = .2;
+    while (hi < 54 && above(hi)) hi += .2;
+    if (hi >= 54) return;
+    let lo = hi - .2;
+    for (let i=0; i<8; i++) {
+      const mid = (lo + hi)/2;
+      if (above(mid)) lo = mid;
+      else hi = mid;
+    }
+    target = {x:x(hi), y:y(hi)};
+    ring.position.set(target.x*mirror, town.floor(target.x,target.y)+.085, -target.y);
+    ring.visible = true;
+  }
+  function check(travel, dt) {
+    if (!target) return;
+    if (Math.hypot(target.x-p.x, target.y-p.y)<.095) return cancel();
+    stalled = travel < .001 ? stalled + dt : 0;
+    if (stalled > .22) {
+      cancel();
+      message("ここは通れないよ。空いているところを探そう", 1350);
+    }
+  }
+  return {walkTo,cancel,check,get target(){return target;}};
 }
 
 ;
@@ -15544,7 +15454,7 @@ const pocketWalk = (() => {
     openSheet(
       "メニュー",
       `<div class="walkPocketOptions">
-      <p>${walking.practiceHelp || (walking.workBook ? (walking.area === "campus" ? "床の札まで歩いて、展示の答えや家族の行動を決めよう。課題は好きな順に回れるよ。" : "地図と景色を見比べて、探しているものの前まで歩こう。道のタップやスティックで動けるよ。") : walking.area === "center" ? "気になる端末の前まで歩こう。床を押すか、左下のスティックで移動できるよ。調査が済んだ机にはチェックが付くよ。" : walking.area === "studio" ? "床を押すか、左下のスティックで歩こう。取材机の前の資料と、収録台のランプを見てみよう。音声テストから始めてもいいよ。" : walking.area==="house" ? "家の中を見回して、床や階段をタップしよう。スティックでも歩けるよ。踊り場では段の向きに注目してね。" : walking.manualRoute ? "今は自分で道を決めるところだよ。画面をなぞって見回そう。道をタップするか、左下のスティックで歩けるよ。分かれ道を抜けると案内が戻るよ。" : "黄色いボタンで目印まで歩こう。着いたら同じ場所のボタンで調べよう。自分で歩くときは左下のスティックを使い、見たい方向に画面をなぞろう。")}</p>
+      <p>${walking.practiceHelp || (walking.workBook ? (walking.area === "campus" ? "床の札まで歩いて、展示の答えや家族の行動を決めよう。課題は好きな順に回れるよ。" : "地図と景色を見比べて、探しているものの前まで歩こう。道のタップやスティックで動けるよ。") : walking.area === "center" ? "気になる端末の前まで歩こう。床を押すか、左下のスティックで移動できるよ。調査が済んだ机にはチェックが付くよ。" : walking.area === "studio" ? "床を押すか、左下のスティックで歩こう。取材机の前の資料と、収録台のランプを見てみよう。音声テストから始めてもいいよ。" : walking.area==="house" ? "家の中を見回して、床や階段をタップしよう。スティックでも歩けるよ。踊り場では段の向きに注目してね。" : "床や道をタップするか、左下のスティックで歩こう。画面をなぞって見回せるよ。近くに来たら、下のボタンで調べよう。")}</p>
       ${primary("close", "つづける", "play")}
       <div class="pocketTools">${actions("taskList", walking.workBook || (walking.area === "studio" ? "制作ノート" : walking.area === "center" ? "調査ノート" : drill ? "目標を確認" : "行き先を選ぶ"))}${actions("history", "会話を聞く")}</div>
       ${walking.area === "home" ? actions("watchTV", "防災テレビを見る") : ""}
@@ -15685,25 +15595,25 @@ function walkHelp() {
   openSheet(
     "3Dの歩き方",
     `
-    <p>${walking.practiceHelp || (walking.camp ? campSteps[g.step].info : walking.station ? stationSteps[g.step].info : walking.area === "studio" ? "床の札と収録台のランプを見て、できそうな仕事を探そう。取材では資料の前まで歩き、日付や場所を確認。音声テストはいつでもできるよ。左上の制作ノートで番組を変えられるよ。" : walking.area === "center" ? "東京都水防災総合情報システムの見方を学ぶ、架空の展示室だよ。気になった端末から自由に調べよう。４つ調べると奥の模型の前に２枚の記録が届くよ。雨量と水位を見比べて、報告する記録の前へ歩こう。" : walking.area === "campus" ? "好きな展示から始めよう。廊下の雨量計、理科室の模型、５年１組の机を見て、答えだと思う札まで歩こう。解いた場所では実験や復習ができるよ。理科室の赤い線は放送部への道だよ。" : walking.area === "house" ? "窓の外、足元、壁の水の高さの印を見て、家族が避難できる場所を探そう。床や階段をタップするか、スティックや矢印キーで歩けるよ。" : walking.area === "home" ? (walking.wet ? "家の中を歩いて、スマホ・飲み水・薬を集めよう。テレビでグラフと河川カメラを確認できるよ。玄関で避難経路を確認して出発しよう。" : "赤い持ち出し袋で家族の荷造りを練習しよう。玄関の輪から外に出られるよ。") : walking.area === "school" ? (walking.wet ? "先生の前で受付を済ませて、緑のマットＢ－２へ移動しよう。" : "避難所を下見しよう。南西の防災教室から校舎へ、南の出入口から街へ行けるよ。") : walking.wet ? "避難訓練中だよ。黄色の目印をたどり、川から離れた坂道を上って学校へ向かおう。" : "晴れた日のまちで４つの発見をしよう。地図を見ながら、自宅・橋・雨量計・学校のまわりで、手がかりと同じものの前まで歩こう。左上の手帳で発見したものを見返せるよ。")}</p>
+    <p>${walking.practiceHelp || (walking.camp ? campSteps[g.step].info : walking.station ? stationSteps[g.step].info : walking.area === "studio" ? "床の札と収録台のランプを見て、できそうな仕事を探そう。取材では資料の前まで歩き、日付や場所を確認。音声テストはいつでもできるよ。左上の制作ノートで番組を変えられるよ。" : walking.area === "center" ? "東京都水防災総合情報システムの見方を学ぶ、架空の展示室だよ。気になった端末から自由に調べよう。４つ調べると奥の模型の前に２枚の記録が届くよ。雨量と水位を見比べて、報告する記録の前へ歩こう。" : walking.area === "campus" ? "好きな展示から始めよう。廊下の雨量計、理科室の模型、５年１組の机を見て、答えだと思う札まで歩こう。解いた場所では実験や復習ができるよ。理科室の赤い線は放送部への道だよ。" : walking.area === "house" ? "窓の外、足元、壁の水の高さの印を見て、家族が避難できる場所を探そう。床や階段をタップするか、スティックや矢印キーで歩けるよ。" : walking.area === "home" ? (walking.wet ? "家の中を歩いて、スマホ・飲み水・薬を集めよう。テレビでグラフと河川カメラを確認できるよ。玄関で避難経路を確認して出発しよう。" : "赤い持ち出し袋で家族の荷造りを練習しよう。玄関の輪から外に出られるよ。") : walking.area === "school" ? (walking.wet ? "先生の前で受付を済ませて、渡された番号と同じ札を探そう。" : "避難所を下見しよう。南西の防災教室から校舎へ、南の出入口から街へ行けるよ。") : walking.wet ? "避難訓練中だよ。道の水や看板を見ながら、高台の学校へ向かおう。" : "晴れた日のまちで４つの発見をしよう。地図を見ながら、自宅・橋・雨量計・学校のまわりで、手がかりと同じものの前まで歩こう。左上の手帳で発見したものを見返せるよ。")}</p>
     <div class="pauseOptions">${secondary("history", "会話を読む　L")}${secondary("pauseWalk", "記録してタイトルへ")}</div><small class="resumeNote">${notebook.persistent ? "このブラウザの「防災手帳」から再開できるよ。" : "この画面を閉じるまでは手帳から再開できるよ。"}</small>
     ${secondary("tokyoExplore", "東京の観測所を調べる")}
     ${secondary("takePhoto", "今の景色を撮影　P")}
-    <h3>${tile("walk", 28)}${walking.manualRoute ? "自分で道を探す" : "ワンタッチで歩く"}</h3>
-    ${walking.area === "house" ? "<p>階段は通りたい側を押してみよう。踊り場では横にも歩けるよ。視点を戻すには「正面を見る」か R キー。向きを変えても足は動かないよ。</p>" : walking.relay || (!walking.wet && ["street","campus","pack","lab","workshop","survey","glossary"].includes(walking.area)) ? "<p>床や道を押すと、その方向へ歩くよ。スティックか矢印キーでも動けるよ。道をふさぐものがあったら横を回ろう。</p>" : ["studio","center"].includes(walking.area) ? "<p>床を押すとその方向へ歩くよ。スティックと矢印キーも使えるよ。机の前では下のボタンかスペースキーで調べよう。</p>" : walking.manualRoute ? "<p>景色を見て、歩きたい道をタップしよう。スティックや矢印キーでも歩けるよ。通れないときは、その場で向きを変えよう。分かれ道を抜けると案内が戻るよ。</p>" : `<p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。${walking?.area === "street" && g?.crossing ? "分かれ道や校門では案内が止まるよ。スティックや矢印キーで進むか、歩きたい道を直接押そう。正面を見るには R キーだよ。" : ""}</p>`}
+    <h3>${tile("walk", 28)}自分で道を探す</h3>
+    ${walking.area === "house" ? "<p>階段は通りたい側を押してみよう。踊り場では横にも歩けるよ。視点を戻すには「正面を見る」か R キー。向きを変えても足は動かないよ。</p>" : walking.relay || (!walking.wet && ["street","campus","pack","lab","workshop","survey","glossary"].includes(walking.area)) ? "<p>床や道を押すと、その方向へ歩くよ。スティックか矢印キーでも動けるよ。道をふさぐものがあったら横を回ろう。</p>" : ["studio","center"].includes(walking.area) ? "<p>床を押すとその方向へ歩くよ。スティックと矢印キーも使えるよ。机の前では下のボタンかスペースキーで調べよう。</p>" : "<p>歩きたい床や道を押して移動。スティックや矢印キーでも歩けるよ。物のそばで「調べる」を押そう。</p>"}
     <details class="helpFold"><summary>キーボード・スマホ・地図の操作</summary>
     <h3>${tile("walk", 28)}パソコン</h3>
     <p>自宅で「ハルにお願い」を押すか、H キーでハルにお手伝いを頼めるよ。WASD または矢印キーで移動。ドラッグや Q・E で見回せるよ。Shift を押しながら移動すると早歩き。V で視点、M で地図、スペースで調べるよ。</p>
     <h3>${tile("map", 28)}スマホ・タブレット</h3>
     <p>左下のスティックで移動。景色を指でなぞると向きが変わるよ。視点を変えるときは右上のメニューの「カメラ・音声・表示」か、目のボタンを使おう。</p>
-    <p>左上の目標を押すと詳しい情報が開くよ。案内矢印を押すか R キーで、${walking.manualRoute ? "正面に戻れるよ。" : "進む方向に向き直せるよ。"}${walking.wet || walking.manualRoute ? "" : "「行き先を選ぶ」で歩ける道を地図に表示できるよ。"}</p>
+    <p>左上の目標を押すと詳しい情報が開くよ。「正面を見る」か R キーで視点を戻せるよ。</p>
     <p class="note">ゲームの街は架空です。実際に増水している川や橋には近づかないでください。</p>
     <h3>${tile("map", 28)}地図と音声</h3>
-    <p>地図を押すと大きくなるよ。${walking.manualRoute ? "今は自分の位置と周りの目印を見比べよう。" : "光っているマークを押すと、そこへ行く道がわかるよ。"}「街全体」があるときは、上のタブで室内と街の地図を切り替えられるよ。</p>
+    <p>地図を押すと大きくなるよ。現在地と周りの目印を見比べよう。「街全体」があるときは、上のタブで室内と街の地図を切り替えられるよ。</p>
     </details>
     ${settings()}${landscapeSettings()}<p class="note credits">ボイス　Irodori-TTS v5 Small MF</p>
     ${primary("close", "再開する", "check")}${walking.area === "house" ? secondary("nightInfo", "訓練の状況を確認する") : secondary("recenter", "この場所の入口に戻る")}`,
-    (walking.relay || (!walking.wet && walking.manualRoute)) ? false : "guide moveAssist inspectGuide",
+    false,
   );
 }
 function leaveWalk(arrived = false) {
@@ -15768,7 +15678,7 @@ function startWalk(wet = false, point = null) {
     ${!wet && point?.area !== "center" ? `<div class="tkWallMenu bcShort"><button data-act="bcInfo">${icon("book", 18)}制作ノート</button></div>` : ""}
     ${point?.area === "center" ? `<div class="tkWallMenu"><button data-act="tokyoExplore">${icon("map", 18)}観測地図</button><button data-act="tokyoWall">${icon("camera", 18)}大型画面</button></div>` : !wet || (!station && !upstairs && !g.relay && !g.camp) ? `<button class="tvShortcut" data-act="watchTV">${icon("camera", 18)}防災テレビ</button>` : ""}
     <div class="expedition">
-      <button class="taskOpener" data-act="taskList" aria-label="${upstairs ? "訓練の条件" : wet ? "ミッション手帳" : "行き先を選ぶ"}">${icon("next", 17)}</button>
+      <button class="taskOpener" data-act="taskList" aria-label="${upstairs ? "訓練の条件" : wet ? "ミッション手帳" : "まち歩き手帳"}">${icon("next", 17)}</button>
       <div class="expIcon">${tile(upstairs ? "up" : wet ? "flag" : "map", 40)}</div>
       <div><small>${heading}　${station ? "16:20" : wet ? now() : "都澄川流域"}</small>
       <h1>${wet ? "高台の学校へ" : "防災スタンプ"} <span id="count"></span></h1></div>
@@ -15782,10 +15692,10 @@ function startWalk(wet = false, point = null) {
       <em class="atlasTitle"></em>
       <b>北</b><span>${icon("plus", 16)}</span>
     </button>
-    <nav class="atlasChoices" hidden aria-label="地図から行き先を選ぶ"></nav>
+    <nav class="atlasChoices" hidden aria-label="地図の見方"></nav>
     <div class="atlasTabs" hidden><button data-act="localArea">現在地</button><button data-act="wholeTown">街全体</button><button data-act="enlarge" class="closeAtlas" aria-label="拡大した地図を閉じる">${icon("close", 20)}</button></div>
     ${upstairs ? `<button class="hazardInfo" data-act="nightInfo">${tile("warn", 23)}<span class="nightWater">道路冠水</span>家の条件${icon("help", 18)}</button>` : ""}
-    <div class="walkHint" role="group" aria-label="道案内"><button class="guideTurn" type="button"><span class="guideNeedle">↑</span><span class="guideLabel"></span></button><button type="button" class="guideGo" aria-pressed="false" title="目印まで歩く・止まる（G）">${tile("walk", 22)}<span>歩く</span></button></div>
+    <div class="walkHint" role="group" aria-label="道案内"><button class="guideTurn" type="button"><span class="guideNeedle">↑</span><span class="guideLabel"></span></button></div>
     <div class="walkingControls">
       <div class="stick" aria-label="移動スティック"><div class="knob"></div></div>
       <span class="keyguide"><kbd>W A S D</kbd> 移動　<kbd>Q E</kbd> 見回す　<kbd>V</kbd> 視点</span>
@@ -15975,8 +15885,8 @@ function explore(root, canvas, gl, wet, point = null) {
     p.x = station ? -4.28 : wet ? 12.45 : 12.24;
     p.y = station ? -17.183 : wet ? -16.48 : -18.98;
     p.h = town.floor(p.x, p.y);
-    p.yaw = station ? 0 : wet ? Math.PI / 2 : 0;
-    p.pitch = station ? 0.61 : wet ? (walkCamera.autoTurn ? 0.23 : 0.74) : 0.67;
+    p.yaw = 0;
+    p.pitch = station ? 0.61 : wet ? 0.74 : 0.67;
     bearing = station ? 0 : wet ? Math.PI / 2 : 0;
     if (camp) {
       const safe = g.step === 3;
@@ -15995,6 +15905,7 @@ function explore(root, canvas, gl, wet, point = null) {
     firstMove = false;
   }
   let work = null;
+  if (wet && exterior.arrows) exterior.arrows.visible = false;
   start();
   function message(text, duration = 2300) {
     toast.textContent = text;
@@ -16002,27 +15913,7 @@ function explore(root, canvas, gl, wet, point = null) {
     clearTimeout(notice);
     notice = setTimeout(() => toast.classList.remove("show"), duration);
   }
-  let picked = null,
-    routeKey = null,
-    getPath = null,
-    guidePath = [];
-  function track(goal) {
-    if (goal !== routeKey) {
-      routeKey = goal;
-      getPath = goal ? createWalkingGuide(town, goal) : null;
-    }
-    guidePath = getPath ? getPath(p) : [];
-    if (!goal) return;
-    const first = guidePath[0] || goal;
-    destinationAngle = Math.atan2(first.x - p.x, first.y - p.y);
-    let dist = 0,
-      last = p;
-    for (const step of guidePath) {
-      dist += Math.hypot(step.x - last.x, step.y - last.y);
-      last = step;
-    }
-    return dist || Math.hypot(goal.x - p.x, goal.y - p.y);
-  }
+  let picked = null, lastBay = null;
   function taskList() {
     controlsOff();
     if (work?.list) return work.list();
@@ -16031,114 +15922,50 @@ function explore(root, canvas, gl, wet, point = null) {
     if (station) return stationTasks();
     if (upstairs) return nightInfo();
     const outdoors = area === "street";
-    const heading = wet ? "ミッション手帳" : outdoors ? "行き先を選ぶ" : "室内の下見";
-    const recommended = wet && outdoors ? targets.find((m) => m.icon === "flag") : walkGoal;
-    const rows = targets.map((m, index) => ({ m, index }));
-    if (wet) rows.sort((a, b) => Number(b.m === recommended) - Number(a.m === recommended));
-    const targetsHere = rows
-      .map(({ m, index }) => {
-        if (wet && outdoors && m !== recommended) return "";
-        if (wet && area === "school" && (m.key === "exit" || (m.key === "mat" && m.disabled))) return "";
-        if (outdoors && decisions?.choosing)
-          return '<p>足元を見比べて、自分で道を歩こう。</p>';
-        if (outdoors && decisions?.pending)
-          return `<button class="visitTarget priorityTarget" data-act="target${index}">${tile("map",32)}<b>${decisions.stopName()}まで歩く</b>${icon("next",16)}</button>`;
-        const checked = m.disabled || m.found;
-        const desc =
-          wet && m.key === "phone" && second
-            ? "スマホで家族に連絡"
-            : m.key === "tv" && wet
-              ? "防災テレビ（任意）"
-              : m.name;
-        const canGuide = !m.disabled;
-        const next = m === recommended && !checked;
-        return `<button class="visitTarget ${checked ? "checked" : ""} ${next ? "priorityTarget" : ""}" ${canGuide ? 'data-act="target' + index + '"' : "disabled"}>
-       ${tile(m.icon, 32)}<b>${desc}</b>${checked ? icon("check", 19) : ""}
-       <small>${canGuide ? (next ? (outdoors ? "学校へ歩く" : "次はここ") : picked === m ? "案内中" : "案内") : ""}</small>${canGuide ? icon("next", 16) : ""}
-      </button>`;
-      })
-      .join("");
-    let note = outdoors
-      ? "行き先を選ぶと、歩ける道を地図に表示するよ。自宅と学校では、スタンプを押したあと中に入れるよ。"
-      : "調べたいものを選ぶと、そこまでの方向を案内するよ。";
-    if (wet)
-      note = outdoors
-        ? decisions ? "道を見て、自分で行き先を決めよう。黄色いボタンは次の場所まで歩くお手伝いをするよ。" : "高台の学校を押すと、交差点を曲がり、坂道を上って学校へ歩くよ。"
-        : area === "school"
-          ? g.registered
-            ? "受付は完了！　緑のマットまで歩こう。"
-            : "先生のところへ行って、家族の到着を伝えよう。"
-          : urgent()
-            ? "今は荷物や情報収集より避難を優先しよう。"
-            : "行き先を選んだら、黄色いボタンで歩こう。防災テレビでは" +
-              dataName() +
-              "と河川カメラを確認できるよ。時間がなければ避難を優先してね。";
+    const heading = wet ? "ミッション手帳" : "室内の下見";
+    const note = !wet ? (area === "home" ? "赤い持ち出し袋の前で荷造りを練習できるよ。テレビや食卓も見てみよう。" : "避難所の受付やマットを探そう。防災教室は体育館の出入口のそばだよ。")
+      : outdoors ? "さか道と校門を探そう。道に水がたまっていないかな？"
+      : area === "school" ? g.registered ? "家族の番号はＢ－２。マットの札と見比べよう。" : "先生に家族の到着を伝えよう。"
+      : urgent() ? "避難指示が出たよ。今は荷物より避難を優先しよう。"
+      : "テレビで" + dataName() + "と河川カメラを確認できるよ。持ち物は好きな順に集めよう。";
+    const targetsHere = wet && area === "home" && !urgent() ? targets
+      .filter(m => bag.includes(m.key) || m.key === "tv")
+      .map(m => '<div class="visitTarget">' + tile(m.icon, 30) + "<b>" +
+        (second && m.key === "phone" ? "家族に連絡" : m.name) +
+        "</b>" + (m.found || g.kit.includes(m.key) ? icon("check",19) : "") + "</div>").join("") : "";
     const warning = wet
       ? `<div class="briefWeather">${tile("rain", 27)}<span>訓練　${now()}　${eventNow()[1]}${eventNow()[2] ? "<br>自治体から　" + eventNow()[2] : ""}</span></div>`
       : "";
     openSheet(
       heading,
       `${root.classList.contains("firstTrip") ? tripProgress(area) : ""}${warning}<p>${note}</p><div class="targetList">${targetsHere}</div>
-      ${area === "campus" && notebook.studies().length === 3 ? secondary("classPaper", "修了証を見る") : ""}
-      ${picked ? secondary("untrack", "行き先の指定を解除") : ""}${primary("close", "歩き続ける", "check")}`,
-      area === "campus" ? "classAsk" : wet ? "book" : "look",
+      ${primary("close", "歩き続ける", "check")}`,
+      wet ? false : "look",
     );
   }
-  function selectGoal(index) {
-    if (work) return;
-    if (mapLarge) enlarge();
-    dismiss();
-    controlsOff();
-    if (wet && area === "street" && targets[index]?.icon === "flag") return decisions?.pending ? toggleAssistance() : walkToMark(targets[index]);
-    picked = targets[index] ?? null;
-    if (picked?.disabled) picked = null;
-    if (picked) {
-      track(picked);
-      focusAngle = walkCamera.autoTurn ? destinationAngle : null;
-      message(wet ? "黄色いボタンで「" + picked.name + "」へ" : picked.name + "へ案内するよ", 1600);
-    } else track(null);
-    canvas.focus({ preventScroll: true });
-  }
-  let destinationAngle = 0;
   function faceGoal() {
     if (celebrating || mapLarge || layer.open) return;
-    if (work) {
-      work.cancel();
-      p.pitch = fp ? 0.27 : area === "street" ? 0.67 : 0.15;
-      focusAngle = 0;
-      canvas.focus({ preventScroll: true });
-      return;
-    }
-    if (hint.hidden && wet) return;
-    if (!wet && !picked) return taskList();
-    assist.set(false);
-    if (upstairs) {
-      routeInput.cancel();
-      p.pitch = fp ? .27 : .095;
-      focusAngle = navigation.returning ? Math.PI : 0;
-    } else if (routeInput?.choosing) {
-      routeInput.cancel();
-      p.pitch = fp ? 0.23 : field ? 0.61 : 0.74;
-      focusAngle = 0;
-    } else focusAngle = destinationAngle;
+    controlsOff();
+    p.pitch = fp ? .27 : upstairs ? .095 : area !== "street" ? .18 : field ? .61 : wet ? .74 : .67;
+    focusAngle = upstairs && navigation.returning ? Math.PI : 0;
     canvas.focus({ preventScroll: true });
   }
   {
     const turn = hint.querySelector(".guideTurn");
-    turn.setAttribute("title", "進む方向を向く（R）");
+    turn.setAttribute("title", "正面を見る（R）");
     on(turn, "click", faceGoal);
     on(hint, "keydown", (e) => {
       if (e.code === "Space") e.stopPropagation();
     });
   }
-  const assist = makeAssistedWalk(root, p, on);
+  const assist = makeAssistedWalk(root, p);
+  const ground = makeGroundWalk(T, scene, p, message);
   const feedback = root.classList.contains("firstTrip") && !g.roadPractice
     ? tripFeedback.home(root, T, eye, on, second) : null;
   const updatePocket = pocketWalk.attach(root);
-  let walkGoal = null,
-    waypoint = null;
+  let walkGoal = null;
   const scout = root.classList.contains("firstTrip")
-    ? makePawScout(T, scene, root, dog, pup, p, eye, on, (m) => m ? walkToMark(m) : requestScout())
+    ? makePawScout(T, scene, root, dog, pup, p, eye, on, (m) => m ? message("ハルのいる場所まで歩いてみよう") : requestScout())
     : null;
   function requestScout() {
     if (!scout || area !== "home" || mapLarge || planner?.open || layer.open || fp || celebrating ||
@@ -16148,46 +15975,15 @@ function explore(root, canvas, gl, wet, point = null) {
     canvas.focus({ preventScroll: true });
   }
   const decisions = wet && g.story && !excursion && !upstairs && !relay && !g.roadPractice
-    ? streetChoices.create({ T, root, assist, streets, exterior, p, second, message, point })
+    ? streetChoices.create({ T, root, streets, exterior, p, second, message, point })
     : null;
   const field = excursion ? fieldRoutes.create({ T, root, exterior, camp, p, point, assist }) : null;
   let routeInput = field || decisions;
-  function assistGoal() {
-    if (work || upstairs || field?.choosing) return null;
-    if (excursion || area !== "street") return walkGoal;
-    if (!wet) return picked;
-    if (decisions) return decisions.goal();
-    if (p.y > 18.5) return targets.find((t) => t.icon === "flag");
-    // Leave room behind the family for the camera to pass the street lamps.
-    const x = 20.64,
-      y = p.y < -13 && Math.abs(p.x - x) > 0.17 ? -16.47 : 20;
-    if (!waypoint || waypoint.x !== x || waypoint.y !== y) waypoint = { x, y };
-    return waypoint;
-  }
-  function toggleAssistance() {
-    if (work) return;
-    if (layer.open || mapLarge || celebrating || planner?.open) return;
-    if (routeInput?.choosing) return faceGoal();
-    if (assist.running) {
-      tripFeedback.step(false);
-      assist.set(false);
-      canvas.focus({ preventScroll: true });
-      return;
-    }
-    if (!wet && !picked) return taskList();
-    if (hint.hidden || !assistGoal()) return;
-    tripFeedback.step(true);
-    controlsOff();
-    focusAngle = null;
-    assist.set(true);
-    canvas.focus({ preventScroll: true });
-  }
-  on(assist.button, "click", toggleAssistance);
   function setFP() {
     focusAngle = null;
     if (celebrating) return;
     fp = !fp;
-    p.pitch = fp ? (upstairs || work ? .26 : 0.038) : work && area === "street" ? 0.67 : upstairs ? .095 : excursion && area === "street" ? 0.61 : wet && area === "street" && !excursion && !walkCamera.autoTurn ? 0.74 : 0.21;
+    p.pitch = fp ? (upstairs || work ? .26 : 0.038) : work && area === "street" ? 0.67 : upstairs ? .095 : excursion && area === "street" ? 0.61 : wet && area === "street" && !excursion ? 0.74 : 0.21;
     const btn = $('[data-act="perspective"]');
     btn.innerHTML = icon(fp ? "person" : "look");
     btn.setAttribute("aria-label", fp ? "三人称に切り替える" : "一人称に切り替える");
@@ -16222,6 +16018,7 @@ function explore(root, canvas, gl, wet, point = null) {
     drawRadar();
   }
   function controlsOff() {
+    ground.cancel();
     routeInput?.cancel();
     assist.set(false);
     keys.clear();
@@ -16242,6 +16039,7 @@ function explore(root, canvas, gl, wet, point = null) {
   }
   on(stick, "pointerdown", (e) => {
     if (lever !== null) return;
+    ground.cancel();
     routeInput?.cancel();
     assist.set(false);
     focusAngle = null;
@@ -16271,6 +16069,7 @@ function explore(root, canvas, gl, wet, point = null) {
       return;
     }
     if (drag || e.button !== 0) return;
+    ground.cancel();
     routeInput?.cancel();
     focusAngle = null;
     assist.set(false);
@@ -16302,8 +16101,7 @@ function explore(root, canvas, gl, wet, point = null) {
       layer.open ||
       celebrating ||
       mapLarge ||
-      planner?.open ||
-      (area !== "home" && !((work || upstairs || area === "street") && routeInput?.choosing))
+      planner?.open
     )
       return;
     const rect = canvas.getBoundingClientRect();
@@ -16317,7 +16115,8 @@ function explore(root, canvas, gl, wet, point = null) {
     );
     if (work) return work.walkTo(ray.ray);
     if (upstairs) return routeInput.walkTo(ray.ray, navigation);
-    if (area === "street") return routeInput.walkTo(ray.ray);
+    if (area === "street" && routeInput?.choosing) return routeInput.walkTo(ray.ray);
+    if (area !== "home") return ground.walkTo(ray.ray, town, mirror);
     const items = targets
       .map((m) => [m, m.key === "tv" && television ? television.screen : town.items[m.key]])
       .filter(([m, obj]) => !m.disabled && obj?.visible);
@@ -16329,7 +16128,7 @@ function explore(root, canvas, gl, wet, point = null) {
       const touch = ray.intersectObject(pup, true)[0];
       if (touch && (!hit || touch.distance < hit.distance)) return requestScout();
     }
-    if (!hit) return;
+    if (!hit) return ground.walkTo(ray.ray, town, mirror);
     const [target] = items.find((t) => t[1] === hit.object);
     if (target.key === "tv") {
       controlsOff();
@@ -16384,10 +16183,11 @@ function explore(root, canvas, gl, wet, point = null) {
     else if (mapLarge) return;
     else if (e.code === "KeyV") setFP();
     else if (e.code === "KeyR") faceGoal();
-    else if (e.code === "KeyG") toggleAssistance();
+    else if (e.code === "KeyG") { if (routeInput?.choosing && !work) faceGoal(); }
     else if (e.code === "Space" || e.code === "KeyF") inspect();
     else {
       assist.set(false);
+      ground.cancel();
       routeInput?.cancel();
       keys.add(e.code);
     }
@@ -16410,16 +16210,11 @@ function explore(root, canvas, gl, wet, point = null) {
   const pins = $(".markerLayer"),
     tvShortcut = root.querySelector(".tvShortcut");
   function walkToMark(m) {
-    if (work) return;
+    if (work || area !== "home") return;
     if (!m || m.disabled || layer.open || mapLarge || celebrating || planner?.open || field?.choosing) return;
     if (m === active) return inspect();
-    if (upstairs) return;
     controlsOff();
-    if (!upstairs && (!wet || area !== "street" || excursion)) {
-      if (!excursion) picked = m;
-      walkGoal = m;
-      track(m);
-    }
+    picked = m;
     focusAngle = null;
     assist.set(true);
     canvas.focus({ preventScroll: true });
@@ -16447,35 +16242,12 @@ function explore(root, canvas, gl, wet, point = null) {
   function markers() {
     if (work || excursion || area !== "street") return insideMarkers();
     let nearby = null;
-    const width = root.clientWidth,
-      height = root.clientHeight;
     for (const m of targets) {
-      if (m.disabled) {
-        m.pin.hidden = true;
-        continue;
-      }
-      const d = Math.hypot(m.x - p.x, m.y - p.y);
-      const threshold = wet && m.icon === "home" ? 1.09 :
-        wet && m.icon === "flag" ? (assist.running ? 0.36 : decisions ? 1.42 : 2.05) : 2.05;
-      if (d < threshold) nearby = m;
-      loc.set(m.x * mirror, town.height(m.x, m.y) + 2.32, -m.y);
-      loc.project(eye);
-      const show =
-        d > 2.05 &&
-        !(wet && m.icon === "home" && d > 10) &&
-        d < (wet ? 62 : 23) &&
-        loc.z < 1 &&
-        loc.z > 0 &&
-        Math.abs(loc.x) < 0.81 &&
-        loc.y < 0.66 &&
-        loc.y > -0.41;
-      m.pin.hidden = !show;
-      if (!show) continue;
-      m.pin.style.left = clampValue((loc.x + 1) * 0.5 * width, 68, width - 68) + "px";
-      m.pin.style.top = (1 - loc.y) * 0.5 * height + "px";
-      const label = m.found ? "✓" : Math.round(d) + " m";
-      const text = m.pin.querySelector("small");
-      if (text.textContent !== label) text.textContent = label;
+      m.pin.hidden = true;
+      m.ring.visible = false;
+      if (m.disabled) continue;
+      const threshold = m.icon === "home" ? 1.09 : decisions ? 1.42 : 2.05;
+      if (Math.hypot(m.x - p.x, m.y - p.y) < threshold) nearby = m;
     }
     if (nearby !== active || (active && active.found !== active.wasFound)) {
       active = nearby;
@@ -16487,36 +16259,16 @@ function explore(root, canvas, gl, wet, point = null) {
           (wet ? (active.icon === "home" ? "自宅に入る" : "学校に入る") : active.name + "を調べる");
       }
     }
-    const label = wet ? "" : targets.filter((m) => m.found).length + " / 4";
-    if (count.textContent !== label) count.textContent = label;
-    hint.hidden = !!active && (!picked || picked === active);
-    if (!wet) {
-      const targetDist = track(picked);
-      const txt = picked ? picked.name + "　" + Math.ceil(targetDist) + " m" : "行き先を選ぶ";
-      needle.hidden = !picked;
-      if (picked) needle.style.transform = "rotate(" + (destinationAngle - p.yaw) + "rad)";
-      if (guideLabel.textContent !== txt) guideLabel.textContent = txt;
-    }
-    if (wet && !active) {
-      // Point at the next corner in camera space, including the reversed district.
-      const [tx, ty, name] = decisions ? decisions.direction() :
-        p.y >= 18.1
-          ? [12, 20.9, "学校"]
-          : p.y < -13 && Math.abs(p.x - 20) > 1.95
-            ? [20, -16.5, "交差点"]
-            : p.y < 6 && Math.abs(p.x - 20) > 2.6
-              ? [20, Math.min(4, p.y), "坂道の方へ"]
-              : [20, 20, "坂の上"];
-      destinationAngle = Math.atan2(tx - p.x, ty - p.y);
-      needle.style.transform = "rotate(" + mirror * (destinationAngle - p.yaw) + "rad)";
-      assist.destination(decisions?.stopName() ?? "学校");
-      if (decisions?.choosing) {
-        if (guideLabel.textContent !== name) guideLabel.textContent = name;
-        return;
-      }
-      const direction = name + "　" + Math.ceil(Math.hypot(tx - p.x, ty - p.y)) + " m";
-      if (guideLabel.textContent !== direction) guideLabel.textContent = direction;
-    }
+    const clue = decisions?.choosing ? (p.y > 0 ? "家族が通れる入口は？" : "足元を見比べよう")
+      : p.y < -12 ? "高台への坂を探そう" : p.y < 17 ? "坂の上の学校へ" : "校門を探そう";
+    if (header.textContent !== clue) header.textContent = clue;
+    recenterHint(!!active);
+  }
+  function recenterHint(hidden) {
+    hint.hidden = hidden;
+    if (needle.textContent !== "↻") needle.textContent = "↻";
+    needle.hidden = false;
+    if (guideLabel.textContent !== "正面を見る") guideLabel.textContent = "正面を見る";
   }
   const pressed = (...codes) => (codes.some((code) => keys.has(code)) ? 1 : 0);
   const heard = new Set();
@@ -16524,12 +16276,6 @@ function explore(root, canvas, gl, wet, point = null) {
     if (heard.has(id)) return;
     heard.add(id);
     say(id);
-  }
-  function arrivalView(target) {
-    if (area !== "street" || excursion || !wet || target?.icon !== "flag") return null;
-    const remaining = Math.hypot(target.x - p.x, target.y - p.y);
-    const t = clampValue((6.2 - remaining) / 4.1, 0, 1);
-    return { yaw: Math.atan2(target.x - p.x, target.y + 2.4 - p.y), blend: t*t*(3-2*t) };
   }
   function advancePlayer(dt) {
     const yawDir = pressed("KeyE") - pressed("KeyQ");
@@ -16544,28 +16290,19 @@ function explore(root, canvas, gl, wet, point = null) {
     p.yaw += yawDir * dt * 2.12 * mirror;
     let vx = (jx + pressed("ArrowRight", "KeyD") - pressed("ArrowLeft", "KeyA")) * mirror;
     let vy = jy + pressed("ArrowUp", "KeyW") - pressed("ArrowDown", "KeyS");
-    if ((work || upstairs || area === "street") && routeInput?.target) {
-      const { x, y } = routeInput.target;
+    const stepTo = ((work || upstairs || area === "street") && routeInput?.target) || ground.target;
+    if (stepTo) {
+      const { x, y } = stepTo;
       const d = Math.hypot(x - p.x, y - p.y);
       const a = Math.atan2(x - p.x, y - p.y) - p.yaw;
       const pace = Math.min(1, d / 0.22);
       vx = pace * Math.sin(a);
       vy = pace * Math.cos(a);
     } else if (assist.running) {
-      const target = assistGoal(),
+      const target = picked,
         a = assist.direction(town, target);
       if (a == null) assist.set(false);
       else {
-        // The waypoint is on the pavement. As the family reaches the corner,
-        // reveal the school beyond it while the feet stay on the safe route.
-        const arrival = arrivalView(target);
-        const look = arrival ? ease(a, arrival.yaw, arrival.blend) : a;
-        if (walkCamera.autoTurn) {
-          const facing = area === "street" && decisions?.pending &&
-            ((p.y < -12 && p.x > 20.3) || (p.y >= 18.5 && p.x < 17));
-          p.yaw = walkCamera.rotate(p.yaw, facing ? 0 : look, dt);
-        }
-        // Movement follows the ground path, independently of gaze.
         const pace = Math.min(1, Math.hypot(target.x - p.x, target.y - p.y) / 0.18);
         vx = pace * Math.sin(a - p.yaw);
         vy = pace * Math.cos(a - p.yaw);
@@ -16573,7 +16310,7 @@ function explore(root, canvas, gl, wet, point = null) {
     }
     const l = Math.hypot(vx, vy);
     const familyPace = area === "street" && decisions?.together;
-    const f = (dt * (familyPace ? 3.08 : upstairs ? 3.25 : work && area === "street" ? (pressed("ShiftLeft", "ShiftRight") ? 7.6 : 5.85) : pressed("ShiftLeft", "ShiftRight") ? 6.4 : 4.2)) / Math.max(l, 1);
+    const f = (dt * (familyPace ? 3.08 : upstairs ? 3.25 : area === "street" ? (pressed("ShiftLeft", "ShiftRight") ? 7.6 : 5.85) : pressed("ShiftLeft", "ShiftRight") ? 6.4 : 4.2)) / Math.max(l, 1);
     const dx = (Math.cos(p.yaw) * vx + Math.sin(p.yaw) * vy) * f,
       dy = (Math.cos(p.yaw) * vy - Math.sin(p.yaw) * vx) * f;
     const ox = p.x,
@@ -16590,7 +16327,7 @@ function explore(root, canvas, gl, wet, point = null) {
       )
         message("街の端まで来たよ。地図で道を確認しよう");
       if (area === "street" && wet && !excursion && p.x + dx < 6 && !toast.classList.contains("show"))
-        message("川沿いは危険！　黄色の目印をたどろう");
+        message("川沿いは危険！　坂のある道を探そう");
       if (
         area === "street" &&
         !wet &&
@@ -16608,7 +16345,9 @@ function explore(root, canvas, gl, wet, point = null) {
     const travel = Math.hypot(p.x - ox, p.y - oy);
     work?.check(travel, dt);
     if (area === "street" && field?.choosing) field.check(dx, dy, travel, dt, resumeSlope);
-    if (assist.noteProgress(travel, dt)) message("少し向きを変えて、もう一度黄色いボタンを押そう");
+    if (area === "street" && routeInput?.choosing) ground.cancel();
+    else ground.check(travel, dt);
+    if (assist.noteProgress(travel, dt)) message("家具の横から近づいてみよう");
     effects.tick(area, travel);
     if (area === "street" && trip) trip.add(p, travel);
     phase += travel * 3.4;
@@ -16619,11 +16358,15 @@ function explore(root, canvas, gl, wet, point = null) {
       if (navigation.landing && navigation.returning && !routeInput.target) cueOnce("landing");
       if (navigation.floorNo === 3) cueOnce("bedroom");
     } else if (camp) {
+      if (g.step === 1 && (p.y > -5.3 || p.x < -3.45) && header.textContent !== "オレンジのテントへ")
+        header.textContent = "オレンジのテントへ";
       if (g.step < 2 && p.x < -4.32) cueOnce("campFence");
       else if (g.step === 2 && p.x > 6.3) cueOnce("campRoad");
       else if (g.step === 3 && p.x < 18.7) cueOnce("campLock");
     } else if (station) {
       if (area === "street") {
+        if (g.step === 0 && (p.y > -10.5 || p.x > -1) && header.textContent !== "案内所で聞こう")
+          header.textContent = "案内所で聞こう";
         if (p.y > -8.84 && p.x < 2) cueOnce("staBarrier");
         if (p.x > 13) cueOnce("staBridge");
         if (p.x > 18 && p.y > -7.5) cueOnce("staDoor");
@@ -16687,6 +16430,7 @@ function explore(root, canvas, gl, wet, point = null) {
     if (!fp && area === "street") {
       decisions?.frame(center, eye.aspect);
       field?.frame(center, eye.aspect);
+      if (station && g.step === 0) center.x -= 1.63 * clampValue((.95-eye.aspect)/.5,0,1);
     }
     const sy = Math.sin(p.yaw),
       cy = Math.cos(p.yaw);
@@ -16782,7 +16526,7 @@ function explore(root, canvas, gl, wet, point = null) {
     if (fp) pup.visible = true;
     let reach = 0;
     if (!fp) {
-      const far = work ? (eye.aspect < .83 ? 8.62 : 7.1) : excursion ? (eye.aspect < .83 ? 5.46 : 4.83) : decisions && !walkCamera.autoTurn ? 4.35 + clampValue((center.y - 7) / 10, 0, 1) : wet && !excursion && !walkCamera.autoTurn ? 3.06 : eye.aspect < 1 ? 4.32 : 4.65;
+      const far = work ? (eye.aspect < .83 ? 8.62 : 7.1) : excursion ? 5.15 + 2.97 * clampValue((.95-eye.aspect)/.5,0,1) : 4.84 + 1.67 * clampValue((1-eye.aspect)/.54,0,1) + clampValue((center.y - 7) / 10, 0, 1);
       reach = far;
       for (let r = 0.34; r < reach + 0.16; r += 0.12) {
         const gap = town.cameraGap(center.x - r * sy, center.y - r * cy, base + r * lift);
@@ -16813,7 +16557,7 @@ function explore(root, canvas, gl, wet, point = null) {
 
   // A north-up map in the same metre grid as movement and collision.
   function drawRadar() {
-    atlas.update({ area, town, player: p, detail: mapLarge, city: wholeTown, navigation, route: guidePath });
+    atlas.update({ area, town, player: p, detail: mapLarge, city: wholeTown, navigation, route: [] });
   }
   function selectMap(full) {
     if (!mapLarge || upstairs || relay || practiceRoom.has(area) || area === "studio" || area === "center" || area === "street") return;
@@ -16894,19 +16638,19 @@ function explore(root, canvas, gl, wet, point = null) {
     }
     markers();
     if (feedback) feedback.sync(
-      area, targets, walkGoal, active, !count.hidden && !!count.textContent,
+      area, targets, null, active, !count.hidden && !!count.textContent,
       pocketWalk.small.matches && !firstMove && !assist.running && town.items?.screen?.visible
     );
+    if (area === "home" && wet) {
+      const task = urgent() || packed() ? "玄関から出発" : !firstMove ? "品物をタップ" : "持ち物";
+      if (header.textContent !== task) header.textContent = task;
+    }
     if (area === "home") scout?.show(walkGoal, active, assist.running || stride > 0.16, fp, clock);
-    updatePocket?.(area === "street" && !excursion ? null : walkGoal, active);
-    if (assist.running && hint.hidden) {
+    updatePocket?.(null, active);
+    if (assist.running && (picked?.disabled || picked === active)) {
       assist.set(false);
-      if (active) {
-        const arrival = arrivalView(active);
-        if (arrival) bearing = arrival.yaw;
-        if (walkCamera.autoTurn) focusAngle = arrival?.yaw ?? Math.atan2(active.x - p.x, active.y - p.y);
-        interact.focus({ preventScroll: true });
-      }
+      if (wet && active === picked && bag.includes(active.key)) inspect();
+      picked = null;
     }
     if (t - lastMap > 60) {
       drawRadar();
@@ -16969,8 +16713,8 @@ function explore(root, canvas, gl, wet, point = null) {
       needle.textContent = "↑";
     }
     if (!wet || relay) {
-      $(".taskOpener").setAttribute("aria-label", work ? work.book || (area === "studio" ? "制作ノート" : "調査ノート") : "行き先を選ぶ");
-      hint.querySelector(".guideTurn").title = work ? "正面を見る（R）" : "進む方向を向く（R）";
+      $(".taskOpener").setAttribute("aria-label", work ? work.book || (area === "studio" ? "制作ノート" : "調査ノート") : "室内の下見");
+      hint.querySelector(".guideTurn").title = "正面を見る（R）";
     }
   }
   function enter(next) {
@@ -16989,8 +16733,9 @@ function explore(root, canvas, gl, wet, point = null) {
     if (previous === "street" && (next === "school" || next === "library") && trip)
       g.journey = trip.finish(p) || g.journey;
     if (next === "street") trip?.reset();
+    lastBay = null;
     picked = null;
-    track(null);
+
     focusAngle = null;
     area = next;
     const inside = area !== "street";
@@ -17041,8 +16786,8 @@ function explore(root, canvas, gl, wet, point = null) {
       Object.assign(p, {
         x: fromSchool ? 12 : decisions ? 17.5 : 14,
         y: fromSchool ? 18.68 : -16.48,
-        yaw: fromSchool ? Math.PI : decisions && !walkCamera.autoTurn ? 0 : Math.PI / 2,
-        pitch: fp ? 0.04 : !wet ? 0.67 : walkCamera.autoTurn ? 0.23 : 0.74,
+        yaw: fromSchool ? Math.PI : 0,
+        pitch: fp ? 0.04 : !wet ? 0.67 : 0.74,
       });
       p.h = town.floor(p.x, p.y);
     }
@@ -17088,7 +16833,6 @@ function explore(root, canvas, gl, wet, point = null) {
   }
   function resumeSlope() {
     stationNext(g.step, false);
-    walkGoal = targets.find(m => !m.disabled);
     if (station) say("staHill");
   }
   function stationNext(step, align = true) {
@@ -17102,12 +16846,14 @@ function explore(root, canvas, gl, wet, point = null) {
         ? "キャンプ・丘の上"
         : "キャンプ・川原"
       : goal.location + "　16:20";
-    header.textContent = goal.title + " ";
+    const trailClue = g.trail?.passed && step === (camp ? 2 : 1);
+    header.textContent = (trailClue ? (camp ? "緑の旗の管理棟へ" : "坂の上の図書館へ")
+      : station && step===0 ? "地下道は通れる？" : camp && step===1 ? "上流の天気は？" : goal.title) + " ";
     count.textContent = step + 1 + "/4";
     for (const m of targets) {
       m.disabled = m.key !== goal.key;
-      m.pin.hidden = m.disabled;
-      m.ring.visible = !m.disabled;
+      m.pin.hidden = true;
+      m.ring.visible = false;
     }
     field?.sync();
     if (field?.choosing) {
@@ -17122,9 +16868,9 @@ function explore(root, canvas, gl, wet, point = null) {
     active = null;
     interact.hidden = true;
     picked = null;
-    track(targets.find((m) => !m.disabled) || null);
+    ground.cancel();
     if (align) {
-      focusAngle = walkCamera.autoTurn ? (field?.choosing ? 0 : destinationAngle) : null;
+      focusAngle = null;
       if (camp) say(step === 1 ? "campPlan campTent" : step === 2 ? "campAlert campLeave" : step === 3 ? "campCount campLook" : goal.cue);
       else say(step === 1 ? "staClerk staOpen" : "staStep");
       if (field) notebook.save();
@@ -17146,14 +16892,13 @@ function explore(root, canvas, gl, wet, point = null) {
       count.textContent = info.count;
       active = picked = walkGoal = null;
       interact.hidden = true;
-      track(null);
+
       drawRadar();
       return;
     }
     if (!inside) {
       header.textContent = streetHead;
       if (wet) $(".expedition small").textContent = "避難訓練　" + now();
-      else guideLabel.textContent = "行き先を選ぶ";
       count.textContent = "";
       return;
     }
@@ -17185,8 +16930,8 @@ function explore(root, canvas, gl, wet, point = null) {
         m.found = !!(g.studied[evidenceKey()] && g.studied.live);
         m.pin.classList.toggle("found", m.found);
       }
-      m.ring.visible = !m.disabled;
-      m.pin.hidden = m.disabled;
+      m.ring.visible = false;
+      m.pin.hidden = m.disabled || !atHome;
     }
     active = null;
     interact.hidden = true;
@@ -17207,7 +16952,7 @@ function explore(root, canvas, gl, wet, point = null) {
       return;
     }
     if (field?.choosing) {
-      hint.hidden = false;
+      recenterHint(false);
       interact.hidden = true;
       if (guideLabel.textContent !== "正面を見る") guideLabel.textContent = "正面を見る";
       return;
@@ -17258,7 +17003,7 @@ function explore(root, canvas, gl, wet, point = null) {
         m.ring.material.color.set(0x39ebb3);
       }
       const d = Math.hypot(m.x - p.x, m.y - p.y);
-      if (d < best) {
+      if (d < best && !(wet && m.key === "mat" && (Math.abs(m.x-p.x) >= .96 || Math.abs(m.y-p.y) >= 1.48))) {
         near = m;
         best = d;
       }
@@ -17267,7 +17012,7 @@ function explore(root, canvas, gl, wet, point = null) {
         .set(m.x, m.z, -m.y)
         .project(eye);
       const show =
-        d >= 1.48 &&
+        area === "home" && d >= 1.48 &&
         !(m.key === "tv" && !town.items.screen.visible) &&
         loc.z > 0 &&
         loc.z < 1 &&
@@ -17303,43 +17048,27 @@ function explore(root, canvas, gl, wet, point = null) {
             ? near.action
             : near.name + "を調べる");
     }
-    if (picked?.disabled) picked = null;
-    if (picked) aim = picked;
     walkGoal = aim;
-    const goalReached = !!near && (!aim || aim === near);
-    if (wet) assist.destination(tripPlace[aim?.key]);
-    if (root.classList.contains("firstTrip")) {
-      if (area === "home" && !urgent() && !packed()) {
-        const prompt = aim?.key === "tv" ? "テレビで川を確認" : second && aim?.key === "phone" ? "家族に連絡" : "持ち物";
-        if (header.textContent !== prompt) header.textContent = prompt;
-        count.hidden = prompt !== "持ち物";
-      } else count.hidden = false;
-      for (const m of targets) m.ring.visible = m === aim && !goalReached && !m.disabled;
-    }
-    hint.hidden = goalReached || (!wet && !picked && firstMove);
-    if (near) interact.hidden = assist.running && !goalReached;
-    if (!wet) {
-      needle.hidden = !picked;
-      if (!picked) guideLabel.textContent = "室内の下見";
-    }
-    if (goalReached) track(null);
-    if (aim && !hint.hidden) {
-      const metres = track(aim);
-      needle.style.transform = "rotate(" + (destinationAngle - p.yaw) + "rad)";
-      const distanceText = Math.ceil(metres) + " m";
-      const text = root.classList.contains("firstTrip")
-        ? (assist.running ? aim.name + "　" : "目標を向く　") + distanceText
-        : aim.name + "　" + distanceText;
-      if (guideLabel.textContent !== text) guideLabel.textContent = text;
+    const passing = assist.running && picked !== near;
+    interact.hidden = !near || passing;
+    recenterHint(!interact.hidden);
+    if (wet && area === "school" && !celebrating) {
+      // A mat is a real place. The label underfoot can be compared to the family ticket.
+      const mat = town.bays.find(b => Math.abs(p.x-b.x)<.96 && Math.abs(p.y-b.y)<1.48);
+      if (mat && mat !== lastBay && !mat.mine)
+        message(mat.name + (g.registered ? "　家族の札はＢ－２だよ" : "　まず先生に名前を伝えよう"), 1450);
+      if (mat?.mine && mat !== lastBay && !g.registered)
+        message("ここはＢ－２。受付で家族の番号を聞こう", 1500);
+      const clue = !g.registered ? "受付へ行こう" : mat && !mat.mine ? mat.name + "　札はＢ－２" : "Ｂ－２を探そう";
+      if (header.textContent !== clue) header.textContent = clue;
+      lastBay = mat;
+      if (mat?.mine && g.registered) assemble();
     }
   }
   function indoorAction(m) {
     if (work && m.key !== "campus") return work.inspect(m);
     if (upstairs) return;
-    if (picked === m) {
-      picked = null;
-      track(null);
-    }
+    if (picked === m) picked = null;
     if (!wet) {
       if (m.key === "campus") return enter("campus");
       if (m.key === "tv") return openRiverTV();
@@ -17379,15 +17108,7 @@ function explore(root, canvas, gl, wet, point = null) {
         !canGo ? "callFirst" : urgent() ? "urgent" : packed() ? "packed confirm" : "skip",
       );
     }
-    if (m.key === "desk") {
-      return openSheet(
-        "避難者受付",
-        `<p>先生「雨の中、よく来たね。お名前と、一緒に来た人を教えてください」</p>
-        <h3>${tile("home", 33)}ミナトと家族${second ? "（祖母も一緒）" : ""}</h3>
-        <p>受付のあとは緑のマット、Ｂ－２へ移動しよう。</p>${primary("register", "受付を済ませる", "check")}`,
-        "teacher",
-      );
-    }
+    if (m.key === "desk") return register();
     if (m.key === "mat" && g.registered) return assemble();
     if (!bag.includes(m.key) || g.kit.includes(m.key)) return;
     const newTeam = !notebook.adventures().earned.includes("buddy");
@@ -17397,11 +17118,8 @@ function explore(root, canvas, gl, wet, point = null) {
     else tone(968, 0.15);
     refreshRoom();
     if (m.key === "phone" && second) {
-      return openSheet(
-        "家族に連絡したよ",
-        `<p>おばあちゃん「高台の学校だね。歩くのに時間がかかるから、今のうちに一緒に向かおう」</p><p>スマホをバッグに入れたよ。</p>${primary("close", "わかった", "check")}`,
-        packed() ? "calling answer bagFull" : "calling answer",
-      );
+      say(packed() ? "calling answer bagFull" : "calling answer");
+      return message("おばあちゃん「高台の学校だね。一緒に行こう」", 2250);
     }
     say(packed() ? m.key + " bag" : m.key);
     message(packed() ? "３つそろった！　玄関へ向かおう" :
@@ -17417,7 +17135,10 @@ function explore(root, canvas, gl, wet, point = null) {
     for (const m of targets) m.ring.visible = false;
     if (upstairs) town.finish();
     else if (camp) g.journey = trip.finish(p);
-    else if (!station) town.items.baySign.visible = false;
+    else if (!station) {
+      town.items.baySign.visible = false;
+      for (const bay of town.bays) if (bay.y < 0 && bay.label) bay.label.visible = false;
+    }
     const panel = document.createElement("div");
     panel.className = "arrival";
     panel.innerHTML = `<div role="status">${tile("trophy", 53)}<div><small>高台小学校　体育館 Ｂ－２</small><h2>${second ? "家族全員、" : ""}避難完了！</h2></div></div>${primary("completeWalk", "行動を振り返る")}`;
@@ -17437,11 +17158,11 @@ function explore(root, canvas, gl, wet, point = null) {
     panel.append(controls);
     root.append(panel);
     controls.querySelector("button").focus({ preventScroll: true });
-    Object.assign(p, { x: 3.41, y: 0.1, yaw: 0, pitch: 0 });
+    Object.assign(p, { x: town.bays?.find(b=>b.mine)?.x ?? 3.41, y: 0.1, yaw: 0, pitch: 0 });
     bearing = Math.PI;
     avatar.position.set(p.x, 0.055, -p.y);
     avatar.rotation.y = 0;
-    pup.position.set(2.34, 0.055, 0.24);
+    pup.position.set(p.x-1.07, 0.055, 0.24);
     pup.rotation.y = 0.25;
     pup.visible = true;
     if (upstairs) {
@@ -17470,8 +17191,8 @@ function explore(root, canvas, gl, wet, point = null) {
   }
   function celebrate(dt) {
     const range = eye.aspect < 0.75 ? 6.2 : 4.15;
-    eye.position.set(3.52, 2.38, range);
-    eye.lookAt(3.46, 0.99, 0);
+    eye.position.set(p.x+.11, 2.38, range);
+    eye.lookAt(p.x+.05, 0.99, 0);
     eye.updateMatrixWorld();
     if (upstairs) {
       eye.position.set(0.31, p.h + 2.39, 3.65 - range);
@@ -17489,7 +17210,7 @@ function explore(root, canvas, gl, wet, point = null) {
       eye.lookAt(4.2, p.h + 0.96, -5.56);
       eye.updateMatrixWorld();
       town.cut(4.2, 5.56 - range, p);
-    } else town.cut(3.52, -range);
+    } else town.cut(p.x+.11, -range);
     friends.pose(clock, phase, 0, false, true);
     follow(area, town, p, bearing, 1, dt, eye);
     renderer.render(scene, eye);
@@ -17526,7 +17247,7 @@ function explore(root, canvas, gl, wet, point = null) {
     if (g.roadPractice) return endRoadPractice(true);
     friends.shade.visible = friends.paw.visible = true;
     goOut();
-    message(decisions ? (planner.observed ? "「道のたんてい」獲得！　" : "") + "分かれ道で、通れる道を見つけよう" : "坂道へ出発！　黄色の矢印をたどろう");
+    message(decisions ? (planner.observed ? "「道のたんてい」獲得！　" : "") + "分かれ道で、通れる道を見つけよう" : "坂道へ出発！　周りをよく見よう");
   }
   function goOut() {
     if (!g.ready && !urgent() && (packed() || second)) act(second ? "call" : "prep", true);
@@ -17540,7 +17261,7 @@ function explore(root, canvas, gl, wet, point = null) {
       log("学校に到着・体育館で受付", "先生に家族の到着を伝え、避難スペースを確認しました。");
     g.registered = true;
     refreshRoom();
-    message("受付完了！　緑のマットへ");
+    message("受付完了！　家族の札は Ｂ－２ だよ");
     say(second ? "meetGrand registered" : "meet registered");
   }
   function takePhoto() {
@@ -17641,9 +17362,7 @@ function explore(root, canvas, gl, wet, point = null) {
     bearing = p.yaw;
     Object.assign(dog, { x: p.x, y: p.y, h: p.h, direction: p.yaw });
     focusAngle = null;
-    picked = work ? null : targets[s.active] || null;
-    if (picked?.disabled) picked = null;
-    track(picked);
+    picked = null;
     if (trip && s.trace?.length) {
       if (area === "street") trip.restore(s.trace, p);
       else g.journey = trip.restore(s.trace, p, true);
@@ -17705,7 +17424,6 @@ function explore(root, canvas, gl, wet, point = null) {
     choose,
     cancelPlan,
     taskList,
-    selectGoal,
     finishNews() {
       if (area !== "studio") return;
       refreshRoom();
@@ -17733,7 +17451,7 @@ function explore(root, canvas, gl, wet, point = null) {
     greet() { work?.greet?.(); },
     get workBook() { return work?.book; },
     get manualRoute() {
-      return !!work || (!!routeInput?.choosing && (upstairs || area === "street"));
+      return true;
     },
     get area() {
       return area;
@@ -17795,8 +17513,8 @@ function walkCommand(key) {
     walking.pause();
     openRiverTV();
   } else if (key === "taskList") walking.taskList();
-  else if (key === "untrack") walking.selectGoal(-1);
-  else if (/^target[0-9]+$/.test(key)) walking.selectGoal(Number(key.slice(6)));
+
+
   else if (key === "enterHome" || key === "enterSchool")
     walking.enter(key === "enterHome" ? "home" : "school");
   else if (key === "depart") walking.depart();
@@ -18702,7 +18420,7 @@ function makeWorkshopView(view, buttons, readouts, trip) {
   });
   const groundSky = new T.Color(0x77cfff),
     fog = new T.FogExp2(0xd1f3ff, 0.022);
-  const walk = workshopTour(terrain, trip, canvas, foot);
+  const walk = workshopTour(terrain, trip, canvas, foot, scene, T);
   let lastMask = -1,
     lastW = 0,
     lastH = 0,
@@ -18842,8 +18560,8 @@ function makeWorkshopView(view, buttons, readouts, trip) {
 }
 
 // A sunny, traffic-free pedestrian district. Re-use the same character rig
-// and pathfinder as the main story with a small separate camera/controller.
-function workshopTour(terrain, trip, canvas, eye) {
+// and floor cursor as the main story with a separate camera/controller.
+function workshopTour(terrain, trip, canvas, eye, scene, T) {
   const { party, stands } = terrain;
   const v = { x: -1.7, y: -9.05 },
     dog = { x: -0.74, y: -9.06, a: 0 };
@@ -18852,10 +18570,7 @@ function workshopTour(terrain, trip, canvas, eye) {
     bearing = 0,
     phase = 0,
     fp = false,
-    target = null,
-    guide = null,
     active = false,
-    arrive = false,
     drag = null;
   const keys = new Set(),
     ctrl = new AbortController();
@@ -18863,20 +18578,10 @@ function workshopTour(terrain, trip, canvas, eye) {
   const vector = { x: 0, y: 0 };
   const dpad = canvas.parentElement.querySelector(".tourPad");
   let padId = null;
-  function stop() {
-    guide = null;
-    target = null;
-    arrive = false;
-    trip.heading(-1);
-  }
-  function go(i) {
-    if (guide && target?.index === i) return stop();
-    target = stands[i];
-    guide = createWalkingGuide(terrain, target);
-    trip.heading(i);
-    arrive = false;
-  }
+  const ground = makeGroundWalk(T, scene, v, trip.blocked);
+  const stop = ground.cancel;
   function reset() {
+    stop();
     keys.clear();
     drag = null;
     releasePad();
@@ -18887,7 +18592,6 @@ function workshopTour(terrain, trip, canvas, eye) {
       if (!active || e.ctrlKey || e.altKey || e.metaKey) return;
       const k = e.key.toLowerCase();
       if (!e.repeat && k === "v") fp = !fp;
-      if (!e.repeat && k === "g") return trip.next();
       if (
         !["arrowup", "arrowdown", "arrowright", "arrowleft", "w", "a", "s", "d", "q", "e", "shift"].includes(
           k,
@@ -18895,7 +18599,7 @@ function workshopTour(terrain, trip, canvas, eye) {
       )
         return;
       keys.add(k);
-      if (guide) stop();
+      stop();
       e.preventDefault();
     },
     { signal: ctrl.signal },
@@ -18906,7 +18610,7 @@ function workshopTour(terrain, trip, canvas, eye) {
     if (!active || drag || e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
     drag = pocketWalk.lookDrag(e, -0.007, -0.005);
-    if (guide) stop();
+    stop();
   });
   function lookAround(e) {
     if (!active) return;
@@ -18919,7 +18623,14 @@ function workshopTour(terrain, trip, canvas, eye) {
   for (const kind of ["pointerup", "pointercancel", "lostpointercapture"])
     canvas.addEventListener(kind, (e) => {
       if (drag?.id !== e.pointerId) return;
-      if (kind === "pointerup") lookAround(e);
+      if (kind === "pointerup") {
+        lookAround(e);
+        if (!drag.moved) {
+          const rect=canvas.getBoundingClientRect(), ray=new T.Raycaster();
+          ray.setFromCamera({x:2*(e.clientX-rect.left)/rect.width-1, y:1-2*(e.clientY-rect.top)/rect.height}, eye);
+          ground.walkTo(ray.ray,terrain,1);
+        }
+      }
       drag = null;
     });
   function movePad(e) {
@@ -18933,7 +18644,7 @@ function workshopTour(terrain, trip, canvas, eye) {
   }
   dpad.addEventListener("pointerdown", (e) => {
     if (!active || padId !== null) return;
-    if (guide) stop();
+    stop();
     padId = e.pointerId;
     dpad.setPointerCapture(e.pointerId);
     movePad(e);
@@ -18949,35 +18660,18 @@ function workshopTour(terrain, trip, canvas, eye) {
   }
   for (const kind of ["pointerup", "pointercancel", "lostpointercapture"]) dpad.addEventListener(kind, releasePad);
   const key = (...list) => +list.some((k) => keys.has(k));
-  let delay = 0,
-    closest = -1;
+  let closest = -1;
   const followCamera = walkCamera.pivot();
   let lastReach = null;
   function update(dt, time) {
     let dx = 0,
       dy = 0;
-    const pace = dt * (guide || key("shift") ? 5.4 : 3.74);
-    if (guide) {
-      const distance = Math.hypot(target.x - v.x, target.y - v.y);
-      if (distance < 0.23) {
-        bearing = Math.atan2(target.lookX - v.x, target.lookY - v.y);
-        if (walkCamera.autoTurn) yaw = walkCamera.rotate(yaw, bearing, dt);
-        if (!arrive) {
-          arrive = true;
-          delay = 0.58;
-          trip.inspect(target.index);
-        }
-        delay -= dt;
-        if (delay < 0) stop();
-      } else {
-        const route = guide(v);
-        const end = route.find((o) => Math.hypot(o.x - v.x, o.y - v.y) > 0.14) || target;
-        const a = Math.atan2(end.x - v.x, end.y - v.y);
-        const step = Math.min(Math.hypot(end.x - v.x, end.y - v.y), pace);
-        dx = Math.sin(a) * step;
-        dy = Math.cos(a) * step;
-        if (walkCamera.autoTurn) yaw = walkCamera.rotate(yaw, a, dt);
-      }
+    const pace = dt * (ground.target || key("shift") ? 5.4 : 4.45);
+    if (ground.target) {
+      const {x,y} = ground.target;
+      const scale = Math.min(1, pace / Math.max(.001, Math.hypot(x-v.x,y-v.y)));
+      dx = (x-v.x)*scale;
+      dy = (y-v.y)*scale;
     } else {
       yaw += dt * 2.06 * (key("e") - key("q"));
       const mx = key("d", "arrowright") - key("a", "arrowleft") + vector.x,
@@ -18992,9 +18686,9 @@ function workshopTour(terrain, trip, canvas, eye) {
     const step = Math.hypot(v.x - last.x, v.y - last.y);
     if (step > 0.0001) bearing = skew(bearing, Math.atan2(dx, dy), 1 - Math.exp(-15 * dt));
     const close = stands.findIndex((o) => Math.hypot(v.x - o.x, v.y - o.y) < 1.3);
-    if (!guide && closest !== close && close >= 0) trip.inspect(close);
+    if (closest !== close && close >= 0) trip.inspect(close);
     closest = close;
-    if (guide && !arrive && step === 0 && dt > 0) stop();
+    ground.check(step, dt);
     phase += step * 3.51;
     const h = terrain.floor(v.x, v.y);
     party.avatar.position.set(v.x, h, -v.y);
@@ -19039,7 +18733,6 @@ function workshopTour(terrain, trip, canvas, eye) {
   }
   return {
     v,
-    go,
     stop,
     update,
     switchView() {
@@ -19088,7 +18781,7 @@ function openWorkshop() {
          <b class="pinLow"></b><b class="pinLow"></b></div>
         <div class="worksOrbit">${trigger("left", "↶", "", "aria-label=左へ回転")}${trigger("reset", icon("center", 20), "", "aria-label=視点を戻す")}${trigger("right", "↷", "", "aria-label=右へ回転")}${trigger("far", icon("minus", 18), "", "aria-label=模型を縮小")}${trigger("near", icon("plus", 18), "", "aria-label=模型を拡大")}</div>
         <div class="tourPad"><i></i></div>
-        <div class="tourTools">${trigger("persp", icon("look", 23), "", "aria-label=一人称と三人称を切り替え")}${trigger("goNext", "次へ歩く")}</div>
+        <div class="tourTools">${trigger("persp", icon("look", 23), "", "aria-label=一人称と三人称を切り替え")}</div>
       </div>
       <div class="worksTimeline">
         <div class="worksTransport">${trigger("run", "雨を降らす", "primary")}
@@ -19098,7 +18791,7 @@ function openWorkshop() {
         <div class="compareWorks">${trigger("old", "工事前")}${trigger("now", "自分の街")}
           ${trigger("tour", tile("walk", 24) + "晴れた街を歩く", "tourBtn")}</div>
       </div>
-      <div class="tourHelp"><p>矢印キー・WASD・スティックで移動。ドラッグで見回し。V で視点、G で次へ。</p>${trigger("back", "工房へ戻る", "primary")}</div>
+      <div class="tourHelp"><p>道をタップして移動。矢印キーやスティックでも歩けるよ。ドラッグで見回そう。</p>${trigger("back", "工房へ戻る", "primary")}</div>
      </div>
      <aside class="worksSide">
        <div class="worksGoal"></div>
@@ -19153,7 +18846,6 @@ function openWorkshop() {
     earlier = false,
     history = [],
     announced = false,
-    focus = -1,
     visited = new Set(),
     dirty = true,
     frameId,
@@ -19172,19 +18864,8 @@ function openWorkshop() {
     message.innerHTML = `<b>${title}</b><p>${text}</p>${extra}`;
   };
   const walkingTrip = {
-    heading(i) {
-      focus = i;
-      button("goNext").textContent = i >= 0 ? "止まる" : "次へ歩く";
-      if (walkingNow) labels();
-    },
-    next() {
-      if (focus >= 0) return modelView.walk.stop();
-      const order = [3, 4, 5, 2, 1, 0];
-      const next =
-        order.find((i) => !visited.has(i) && mask & (1 << i)) ??
-        order.find((i) => !visited.has(i)) ??
-        order[0];
-      modelView.walk.go(next);
+    blocked() {
+      note("ここは通れないよ", "横断歩道や、建物の間の通りを探そう。");
     },
     inspect(i) {
       if (!walkingNow) return;
@@ -19223,7 +18904,7 @@ function openWorkshop() {
         ? "<strong>雨の強さと回数を決めよう</strong>"
         : `<strong>両方の通りで最大 ${climate.limit} 以下に</strong><b>目標</b>`;
     budget.innerHTML = walkingNow
-      ? "行き先を選ぶと歩き始めるよ"
+      ? "道をタップ。工事の前で発見！"
       : `<span>＋で工事、✓で取り消し</span><b>残り ${climate.budget - cost(mask)} / ${climate.budget}</b>`;
     all(".worksTabs button").forEach((el, i) => {
       el.setAttribute("aria-pressed", String(job === i));
@@ -19236,13 +18917,11 @@ function openWorkshop() {
     for (const [i, btn] of grid.entries()) {
       const built = !!(mask & (1 << i)),
         lot = lots[i % 3];
-      const on = walkingNow ? focus === i : built;
+      const on = walkingNow ? visited.has(i) : built;
       btn.setAttribute("aria-pressed", String(on));
       btn.classList.toggle("built", built);
       btn.querySelector("small").textContent = walkingNow
-        ? focus === i
-          ? "移動中"
-          : (visited.has(i) ? "✓ " : "") + (built ? "工事済" : "工事前")
+        ? (visited.has(i) ? "✓ " : "") + (built ? "工事済" : "工事前")
         : built
           ? "✓ 工事済"
           : "＋ " + lot.price;
@@ -19378,7 +19057,7 @@ function openWorkshop() {
     if (enter) {
       visited.clear();
       labels();
-      note("工事した場所を見に行こう", "行き先を選ぶか、スティックで歩いてね。");
+      note("工事した場所を見に行こう", "道をタップして歩こう。下の表で工事の場所を確認できるよ。");
       voice("worksVisit");
     } else {
       question();
@@ -19392,11 +19071,16 @@ function openWorkshop() {
     if (id.startsWith("job")) return choose(Number(id.at(-1)));
     if (id.startsWith("site")) {
       const i = Number(id.at(-1));
-      if (walkingNow) return modelView.walk.go(i);
+      if (walkingNow) {
+        const site = modelView.terrain.stands[i], here = modelView.walk.v;
+        if (Math.hypot(site.x-here.x, site.y-here.y)<1.3) return walkingTrip.inspect(i);
+        const dir = site.y > here.y+3 ? "奥の通り" : site.y < here.y-3 ? "手前の通り" : "この通り";
+        const entry = rows[Math.floor(i/3)] + "の" + lots[i%3].label;
+        return note(entry, dir + "の" + ["お店の前","小さな広場","石だたみ"][i%3] + "を見てみよう。");
+      }
       return edit(mask ^ (1 << i), i);
     }
     if (id === "tour" || id === "back") return tour(id === "tour");
-    if (id === "goNext") return walkingTrip.next();
     if (id === "persp") return modelView.walk.switchView();
     if (id === "undo") return edit(history.pop(), undefined, true);
     if (id === "clear") return edit(0);
@@ -23269,7 +22953,7 @@ const notebook = (() => {
     ["lens","ポトと記念写真","home","水の道の４つの場所で写真を手帳に残す"],
     ["aquarium", "地下街からの避難", "flag", "雨音の地下街で、親子の無事を知らせる"],
     ["twogates", "月と太陽の案内板", "map", "雨音の地下街でＢ・Ｃ両方の訓練を終える"],
-    ["navigator", "案内板の達人", "walk", "案内板モードで黄色い道を使わず階段に着き、避難を終える"],
+    ["navigator", "案内板の達人", "walk", "案内板モードで表示を頼りに階段を見つけ、避難を終える"],
     [
       "rainguide",
       "しずくモール調査員",
@@ -32997,17 +32681,56 @@ const episodeRoute = (() => {
   }
   // Stage progress is inferred from actual position, never the direction
   // button or a selection in the guidebook.
-  function section(s, plan, p, prior, auto, aqua) {
-    if (aqua) return aqTrip.signsOnly(s) ? ["mall", "stairs", "turn", "hall"][s.step - 3] : "";
+  function section(s, plan, p, prior, aqua) {
+    if (s.tour) return "gallery";
+    if (aqua) return aqTrip.signsOnly(s) ? ["mall","stairs","turn","hall"][s.step-3] : "concourse";
     if (plan.town) {
-      if (s.step === 5 && p.y > (prior ? -6.15 : auto ? -4.735 : -5.68)) return "street";
-      if (s.step === 6 && p.y < 0.87) return "street";
+      if (s.step === 5 && p.y <= (prior === "street" ? -6.15 : -5.68)) return "approach";
+      if (s.step === 6 && p.y >= .87) return "hill";
+      return "street";
     }
-    if (s.step === 8 && hkTrip.distance(p, plan.goal(8)) >= 1.28) return "pet";
-    return "";
+    return s.step === 8 ? "pet" : "room";
   }
+  const mallClues = {
+    0: ["青い魚の広場","水そうの前に案内所があるよ"],
+    1: ["地上の様子は？","大きなモニターを探そう"],
+    2: ["誘導係を探そう","制服と案内の声が手がかりだよ"],
+    7: ["家族に連絡しよう","家族が待つベンチへ"],
+  };
+  const roomClues = {
+    table:"食卓に広げた地図を探そう",
+    gram:"いすに座っているのは誰かな？",
+    kit:"赤いキャリーはどこかな？",
+    tv:"窓の外が暗いね。テレビはどこ？",
+    door:"外に出る扉を探そう",
+  };
   function clue(zone, s, p, plan) {
-    if (!zone) return;
+    if (zone==="gallery") return {title:plan.goal(s.step).name, note:"展示の前まで歩こう"};
+    if (zone==="concourse" || zone==="room") {
+      if (zone==="room" && s.step<3 && s.detour>=0) {
+        const [name,hint] = hkTrip.finds[s.detour];
+        return {title:name, note:hint};
+      }
+      const goal = plan.goal(s.step);
+      const here = plan.targets.find(m=>m!==goal && Math.hypot(p.x-m.x,p.y-m.y)<1.18);
+      if (zone==="concourse") {
+        const [title,note] = mallClues[s.step];
+        if (s.solo) return {title,note:"案内板モード"};
+        if (s.step===0 && here?.key==="tv") return {title:"ここは地上モニター",note:"今いる場所は案内所で確認しよう"};
+        if (s.step<2 && here?.key==="guide") return {title:"係員がいるよ",note};
+        return {title,note};
+      }
+      if (here?.key==="door" && s.step<4)
+        return {title:"玄関に着いたよ",note:s.step===3 ? "出発前に川の様子を確認しよう" : "今日はまだ家族で準備する日だよ"};
+      if (here?.key==="end" && s.step===7)
+        return {title:"家族が休む場所だね",note:"先に到着を知らせよう"};
+      const note = roomClues[goal.key] || (s.step===7 ?
+        (s.route ? "おばさんに声をかけよう" : "受付で先生に声をかけよう") :
+        (s.route ? "家族のソファに戻ろう" : "家族のマットで連絡しよう"));
+      return {title:goal.name, note};
+    }
+    if (zone==="approach") return {title:"商店街を抜けよう", note:"道をタップして看板を探そう"};
+    if (zone==="hill") return {title:plan.goal(s.step).name, note:"坂の上の入口まで歩こう"};
     const far = Math.abs(p.x);
     const title = {
       street: s.route ? "おばさんの家（さくら坂）へ" : "風の丘小学校へ",
@@ -33069,6 +32792,7 @@ const episodeRoute = (() => {
         }
       } else if (plan.town) {
         plane(0.08, 0, y0, 1, x0, x1);
+        plane(3.32, 0, 19, y1, x0, x1);
         for (const dir of [-1, 1]) plane(-0.1, 0.18, 1, 19, dir * 17 - 3.2, dir * 17 + 3.2);
       } else plane(0.078, 0, y0, y1, x0, x1);
     }
@@ -33355,8 +33079,8 @@ function hkWalk(root, s, events) {
     if(walkMark)walkMark.visible=false;
   }
   function checkCorner(){
-    if(!storyWalk && !trail)return;
-    const zone=trail ? plan.room : episodeRoute.section(s,plan,p,corner,auto,aqua);
+    if(!storyWalk && !trail && !s.tour)return;
+    const zone=trail ? plan.room : episodeRoute.section(s,plan,p,corner,aqua);
     const changed=corner!==zone;
     corner=zone;
     if(zone){
@@ -33372,11 +33096,7 @@ function hkWalk(root, s, events) {
     root.classList.toggle("hkCorner",!!zone);
     if(zone)root.dataset.junction=zone;
     else delete root.dataset.junction;
-    auto=focus=false;
-    arrivalYaw=null;
-    if(marker)marker.visible=!corner;
-    if(!zone)cancelTap();
-    updatePath();
+    focus=false;
     controls();
   }
   function tapGround(event){
@@ -33401,6 +33121,11 @@ function hkWalk(root, s, events) {
     const {x,y}=floorTarget;
     walkMark.position.set(x,plan.height(x,y)+.115,-y);
     walkMark.visible=true;
+  }
+  function inReach(){
+    if (trail) return trail.inspect(s,p,goal,plan);
+    if (plan.town && s.step===5 || aqua && aqTrip.signsOnly(s)) return false;
+    return hkTrip.distance(p,goal)<1.325 && hkTrip.clear(plan,p,goal);
   }
   function reached(){
     if(!storyWalk)return false;
@@ -33461,32 +33186,24 @@ function hkWalk(root, s, events) {
     actors,
     space,
     effects,
-    marker,
     sun,
-    dots,
-    view = false,
     stickId = null,
     swipe = null,
     fp = false;
   let near = false,
-    auto = false,
     route = [],
-    nextRoute = -1,
     lastSaved = 0,
     lastRadar = -1,
     elapsed = 0,
     phase = 0,
     stride = 0;
-  let markerPoint,
-    worldPoint,
-    shadowCenter = { x: 999, y: 999 },
+  let shadowCenter = { x: 999, y: 999 },
     cutting = false;
   let raf = 0,
     last = performance.now(),
     stopped = false,
     dim = false,
     focus = false,
-    arrivalYaw = null,
     free = false,
     travelled = 0;
   let width = 0,
@@ -33494,8 +33211,7 @@ function hkWalk(root, s, events) {
     scale = 1,
     perf = 0,
     draws = 0,
-    floorTarget = null,
-    aux = null;
+    floorTarget = null;
   function size() {
     width = root.clientWidth || innerWidth;
     height = root.clientHeight || innerHeight;
@@ -33524,8 +33240,6 @@ function hkWalk(root, s, events) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
-    markerPoint = new T.Vector3();
-    worldPoint = new T.Vector3();
   }
   function lights() {
     const day = s.step >= 3,
@@ -33551,60 +33265,6 @@ function hkWalk(root, s, events) {
     }
     shadowCenter = { x: 999, y: 999 };
   }
-  function markerKit(k) {
-    const dest = k.group(),
-      m = k.make(dest);
-    for (const [w, r, col] of [
-      [0.871, 0.761, 0xffc031],
-      [0.952, 0.923, 0xfff3a2],
-      [0.792, 0, 0xffbf2a],
-    ]) {
-      const ring = new T.Mesh(
-        new T.RingGeometry(r, w, 44),
-        new T.MeshBasicMaterial({
-          color: col,
-          transparent: r === 0,
-          opacity: r === 0 ? 0.24 : 1,
-          side: T.DoubleSide,
-          depthWrite: r !== 0,
-        }),
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.061;
-      dest.add(ring);
-    }
-    const mesh = new T.InstancedMesh(
-      new T.BoxGeometry(0.158, 0.072, 0.158),
-      new T.MeshBasicMaterial({ color: 0xffda49 }),
-      170,
-    );
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-    mesh.count = 0;
-    return { dest, mesh };
-  }
-  function renderPath() {
-    if (!dots) return;
-    const mat = new T.Object3D();
-    let i = 0,
-      from = p;
-    if (!near && !corner)
-      for (const end of route) {
-        const d = hkTrip.distance(from, end);
-        for (let k = 0.277; k < d - 0.28 && i < 170; k += 0.716) {
-          const n = k / d,
-            x = from.x + (end.x - from.x) * n,
-            y = from.y + (end.y - from.y) * n;
-          mat.position.set(x, plan.height(x, y) + 0.079, -y);
-          mat.rotation.y = 0.785;
-          mat.updateMatrix();
-          dots.setMatrixAt(i++, mat.matrix);
-        }
-        from = end;
-      }
-    dots.count = i;
-    dots.instanceMatrix.needsUpdate = true;
-  }
   function release() {
     space?.release();
     space = null;
@@ -33613,8 +33273,6 @@ function hkWalk(root, s, events) {
     hkFree(scene);
     scene = null;
     actors = null;
-    marker = null;
-    dots = null;
   }
   function build(resume = false) {
     stopWalk();
@@ -33647,7 +33305,7 @@ function hkWalk(root, s, events) {
         : plan.town
           ? hkTown(k, plan, s, renderer)
           : hkRoom(k, plan, s, renderer);
-      if(storyWalk || trail){
+      if(storyWalk || trail || s.tour){
         if(storyWalk)episodeRoute.scenery(k,plan);
         walkMark=new T.Mesh(new T.RingGeometry(.23,.32,20),new T.MeshBasicMaterial({color:0xf4fdff,side:T.DoubleSide}));
         walkMark.rotation.x=-Math.PI/2;
@@ -33655,69 +33313,47 @@ function hkWalk(root, s, events) {
         scene.add(walkMark);
       }
       actors = chapter ? chapter.actors(k, plan, s) : hkCast(k, plan, s);
-      const data = markerKit(k);
-      marker = data.dest;
-      dots = data.mesh;
     }
     effects = chapter ? chapter.audio(plan, s) : walkingAudio(s.step >= 3, s.step >= 4);
     fp = false;
     ui.face.parentElement.querySelector(".hkEye span").textContent = "目線";
-    view = false;
-    aux = null;
     lastRadar = -1;
     phase = 0;
     stride = 0;
     travelled = 0;
     elapsed = 0;
-    nextRoute = 0;
     lastSaved = 0;
     refresh(true);
     size();
-  }
-  function updatePath() {
-    route = corner ? [] : hkTrip.path(plan, p, goal);
-    nextRoute = elapsed + 0.36;
-    renderPath();
   }
   function refresh(initial = false, keepMoving = false) {
     if (!keepMoving) stopWalk();
     goal = s.step < 3 && s.detour >= 0 ? hkTrip.finds[s.detour][3] : plan.goal(s.step);
     if (!goal) throw Error("Missing episode objective " + s.step);
-    near = trail ? trail.inspect(s,p,goal,plan) : hkTrip.distance(p, goal) < 1.31 && hkTrip.clear(plan, p, goal);
-    if (marker) marker.position.set(goal.x, plan.height(goal.x, goal.y), -goal.y);
+    near = inReach();
+
     root.dataset.step = s.step;
     checkCorner();
     root.classList.toggle("hkSignsOnly", !!chapter?.signsOnly(s));
-    if (marker) marker.visible = !corner;
     root.classList.toggle("hkDetour", s.detour >= 0);
     root.classList.toggle("hkClose", near);
     root.classList.toggle("hkFirst", fp);
     ui.pin.querySelector("b").textContent = goal.name;
-    updatePath();
     lastRadar = -1;
-    if (!initial) focus = walkCamera.autoTurn && !corner;
+    if (!initial) focus = false;
     controls();
   }
   function controls() {
-    const label = near ? "調べる" : auto ? "立ち止まる" : "案内で歩く";
-    const key = near ? "調べる" : auto ? "止まる" : "歩く";
-    const val = key + near + auto + goal.key + label;
-    if (ui.go.dataset.ui !== val) {
-      ui.go.dataset.ui = val;
-      ui.go.setAttribute("aria-label", label + "　" + goal.name);
-      ui.go.querySelector("b").textContent = label;
-      ui.go.querySelector("span").innerHTML = near
-        ? icon("next", 24)
-        : auto
-          ? icon("stop", 21)
-          : tile("walk", 33);
-      root.classList.toggle("hkClose", near);
-      root.classList.toggle("hkGoing", auto);
-      ui.go.dataset.mode = near ? "talk" : auto ? "pause" : "guide";
-    }
+    ui.go.hidden = !near;
+    root.classList.toggle("hkClose", near);
+    if (ui.go.dataset.ui === goal.key) return;
+    ui.go.dataset.ui = goal.key;
+    ui.go.setAttribute("aria-label","調べる　" + goal.name);
+    ui.go.querySelector("b").textContent = "調べる";
+    ui.go.querySelector("span").innerHTML = icon("next",24);
+    ui.go.dataset.mode = "talk";
   }
   function zero() {
-    arrivalYaw = null;
     keys.clear();
     input.dx = input.dy = 0;
     stickId = null;
@@ -33727,9 +33363,7 @@ function hkWalk(root, s, events) {
   }
   function stopWalk() {
     zero();
-    auto = false;
     cancelTap();
-    aux = null;
     if (goal) controls();
   }
   function halt() {
@@ -33738,20 +33372,9 @@ function hkWalk(root, s, events) {
   }
   function go() {
     if (layer.open || dim) return;
-    if (corner && !(trail && near)) return;
-    if (near) {
-      halt();
-      events.action();
-      return;
-    }
-    if (auto) {
-      stopWalk();
-      return;
-    }
-    zero();
-    updatePath();
-    auto = !!route.length;
-    controls();
+    if (!near || !inReach()) return;
+    halt();
+    events.action();
   }
   let trailHeading=0;
   function turn() {
@@ -33766,7 +33389,7 @@ function hkWalk(root, s, events) {
     root.classList.toggle("hkFirst", fp);
     p.pitch = fp ? 0.096 : (plan.pitch ?? (plan.town ? 0.215 : 0.461));
     ui.face.parentElement.querySelector(".hkEye span").textContent = fp ? "後ろ" : "目線";
-    focus = !trail && walkCamera.autoTurn;
+    focus = false;
   }
   function reset() {
     halt();
@@ -33843,31 +33466,17 @@ function hkWalk(root, s, events) {
     if (keys.has("KeyS") || keys.has("ArrowDown")) dy -= 1;
     if (keys.has("KeyA") || keys.has("ArrowLeft")) dx -= 1;
     if (keys.has("KeyD") || keys.has("ArrowRight")) dx += 1;
-    if (arrivalYaw !== null) {
-      if (keys.size || swipe || stickId !== null || auto || focus) arrivalYaw = null;
-      else {
-        p.yaw = walkCamera.rotate(p.yaw, arrivalYaw, dt);
-        p.face = face(p.face, arrivalYaw, 1 - Math.exp(-dt * 6.1));
-        if (Math.cos(arrivalYaw - p.yaw) > 0.99991) arrivalYaw = null;
-      }
-    }
     if (keys.has("KeyQ")) p.yaw -= dt * 2.42;
     if (keys.has("KeyE")) p.yaw += dt * 2.42;
-    const power = Math.hypot(dx, dy),
-      first = route[0] || goal,
-      dir = Math.atan2(first.x - p.x, first.y - p.y);
+    const power = Math.hypot(dx, dy);
     if (focus && corner) {
       const heading=trail ? trailHeading : corner==="turn"&&p.x>.84 ? Math.PI:0;
       p.yaw = walkCamera.rotate(p.yaw, heading, dt, true);
       if(Math.cos(p.yaw-heading)>.9998){p.yaw=heading;focus=false;}
-    } else if (((auto && walkCamera.autoTurn) || focus) && !corner) {
-      p.yaw = walkCamera.rotate(p.yaw, dir, dt, focus);
-      if (focus && Math.cos(dir - p.yaw) > 0.9992) focus = false;
     }
-    const speed = trail ? plan.speed : corner ? (plan.room==="stairs"?3.84:4.38) : (plan.speed ?? (plan.town ? 3.361 : 3.671));
+    const speed = trail ? plan.speed : plan.room==="stairs" ? 3.84 : plan.town || plan.room==="mall" ? 5.3 : 4.58;
     let d = 0;
     if (power > 0.12) {
-      auto = false;
       focus = false;
       cancelTap();
       controls();
@@ -33887,42 +33496,21 @@ function hkWalk(root, s, events) {
           events.tip("通れる床を見つけて、向きを変えよう。");
         }
       }
-    } else if (auto && route.length) {
-      const gap = hkTrip.distance(p, first);
-      if (gap < 0.061) {
-        route.shift();
-        if (!route.length) auto = false;
-      } else {
-        const v = Math.min(gap, speed * dt);
-        d = move(Math.sin(dir) * v, Math.cos(dir) * v);
-        if (d < 0.001) updatePath();
-      }
     }
-    if (route.length > 1 && hkTrip.distance(p, route[0]) < 0.05) route.shift();
     checkCorner();
-    const close = trail ? trail.inspect(s,p,goal,plan) : !corner && hkTrip.distance(p, goal) < (auto ? 0.804 : 1.325) && hkTrip.clear(plan, p, goal);
+    const close = inReach();
     if (close !== near) {
       near = close;
-      if (marker) marker.visible = !corner;
       if (close) {
-        if (auto && walkCamera.autoTurn && chapter?.arrivalYaw && !flat && !reduced.matches) arrivalYaw = chapter.arrivalYaw(s, p);
-        auto = false;
         focus = false;
-        updatePath();
         save();
         events.arrival();
       }
       controls();
     }
     if (d > 0) {
-      if (chapter?.onMove) chapter.onMove(s, p, events, auto);
+      if (chapter?.onMove) chapter.onMove(s, p, events, false);
       travelled += d;
-      if (elapsed > nextRoute) {
-        if (auto) {
-          renderPath();
-          nextRoute = elapsed + 0.253;
-        } else updatePath();
-      }
       if (elapsed - lastSaved > 2.171) {
         save();
         lastSaved = elapsed;
@@ -33958,7 +33546,7 @@ function hkWalk(root, s, events) {
     const center = {...followCamera(p, plan, dt, fp)};
     // Give a wide view of the walking surface. Do not turn the camera
     // when crossing a signpost or a landing.
-    if(!fp && storyWalk && (plan.town || plan.room==="mall" || plan.room==="stairs" || plan.room==="hall" || plan.room==="school" || plan.room==="aunt")){
+    if(!fp && (storyWalk || s.tour) && (plan.room==="house" || plan.town || plan.room==="mall" || plan.room==="stairs" || plan.room==="hall" || plan.room==="school" || plan.room==="aunt")){
       const stair=plan.room==="stairs",hall=plan.room==="hall";
       const wide=clamp((1.22-camera.aspect)/.73,0,1);
       const dist=(stair?6.68:6.16)+wide*1.98;
@@ -34004,21 +33592,7 @@ function hkWalk(root, s, events) {
     }
   }
   function pin() {
-    let visible = false;
-    if (!near && camera && !corner) {
-      const z =
-        plan.height(goal.x, goal.y) + goal.z + (reduced.matches ? 0 : Math.sin(elapsed * 2.219) * 0.083);
-      markerPoint.set(goal.x, z, -goal.y).project(camera);
-      const x = (width * (markerPoint.x + 1)) / 2,
-        y = (height * (1 - markerPoint.y)) / 2;
-      visible =
-        markerPoint.z > 0 && markerPoint.z < 1 && x >= -28 && x <= width + 28 && y > 59 && y < height * 0.77;
-      if (visible) {
-        ui.pin.style.left = Math.min(width - 71, Math.max(71, x)) + "px";
-        ui.pin.style.top = Math.max(height < 500 ? 80 : 104, y) + "px";
-      }
-    }
-    ui.pin.hidden = !visible;
+    ui.pin.hidden = true;
     if (corner) {
       const reverse=trail ? trail.heading(s,p,plan)===Math.PI : corner==="turn"&&p.x>.84;
       const text=reverse && Math.cos(p.yaw)>0 ? "振り向く" : "正面";
@@ -34029,13 +33603,6 @@ function hkWalk(root, s, events) {
       }
       return;
     }
-    if (ui.hint.textContent === "正面"||ui.hint.textContent==="振り向く") ui.face.setAttribute("aria-label","行き先に向く");
-    const a = route[0] || goal;
-    const d = hkTrip.distance(p, a) + route.slice(1).reduce((n, t, i) => n + hkTrip.distance(route[i], t), 0);
-    const angle = Math.atan2(a.x - p.x, a.y - p.y) - (flat ? 0 : p.yaw);
-    ui.arrow.style.transform = "rotate(" + angle + "rad)";
-    const dist = near ? goal.name : (goal.name.length <= 8 ? goal.name+"　" : "") + Math.ceil(d) + " m";
-    if (ui.hint.textContent !== dist) ui.hint.textContent = dist;
   }
   function draw3D(dt, d) {
     compose(dt);
@@ -34050,7 +33617,7 @@ function hkWalk(root, s, events) {
   }
   function frame(now) {
     if (stopped) return;
-    const moving = floorTarget || auto || focus || stickId != null || swipe || keys.size || stride > 0.035;
+    const moving = floorTarget || focus || stickId != null || swipe || keys.size || stride > 0.035;
     const minTime = hkQuality.eco ? (moving ? 30 : 54) : moving ? 0 : 28;
     if (now - drawClock < minTime && !layer.open && !dim && !document.hidden) {
       raf = requestAnimationFrame(frame);
@@ -34063,7 +33630,6 @@ function hkWalk(root, s, events) {
     if (document.hidden || layer.open || dim) {
       if (!cutting) {
         zero();
-        auto = false;
         controls();
         cutting = true;
         effects.tick(plan.town ? "street" : "home", 0);
@@ -34111,7 +33677,6 @@ function hkWalk(root, s, events) {
     input.dy = Math.abs(y/n)<.055?0:y/n;
     knob.style.transform = "translate(" + input.dx * range + "px," + -input.dy * range + "px)";
     if (Math.hypot(input.dx, input.dy) > 0.12) {
-      auto = false;
       focus = false;
       controls();
     }
@@ -34146,8 +33711,7 @@ function hkWalk(root, s, events) {
   function lookAround(e) {
     const delta = swipe?.step(e);
     if (!delta || flat) return;
-    if (auto || focus) {
-      auto = false;
+    if (focus) {
       focus = false;
       controls();
     }
@@ -34161,25 +33725,7 @@ function hkWalk(root, s, events) {
     const clicked = !swipe.moved;
     swipe = null;
     if (!clicked) return;
-    if(corner)return tapGround(e);
-    if (flat) {
-      go();
-      return;
-    }
-    for (const z of [0.156, 0.632, 1.13, 1.74]) {
-      worldPoint.set(goal.x, plan.height(goal.x, goal.y) + z, -goal.y).project(camera);
-      if (
-        worldPoint.z > 0 &&
-        worldPoint.z < 1 &&
-        Math.hypot(
-          e.clientX - ((worldPoint.x + 1) * width) / 2,
-          e.clientY - ((1 - worldPoint.y) * height) / 2,
-        ) < Math.max(46, height * 0.131)
-      ) {
-        go();
-        return;
-      }
-    }
+    tapGround(e);
   });
   for (const kind of ["pointercancel", "lostpointercapture"])
     on(pan, kind, (e) => {
@@ -34210,7 +33756,6 @@ function hkWalk(root, s, events) {
       e.preventDefault();
       cancelTap();
       keys.add(code);
-      auto = false;
       controls();
       return;
     }
@@ -34273,7 +33818,7 @@ function hkWalk(root, s, events) {
     renderer?.forceContextLoss();
   }
   function snap() {
-    return { plan, goal, route, p: { ...p, yaw: flat ? 0 : p.yaw }, fp, near, auto };
+    return { plan, goal, route, p: { ...p, yaw: flat ? 0 : p.yaw }, fp, near, auto: false };
   }
   size();
   build(true);
@@ -35267,9 +34812,8 @@ const haruQuest = (() => {
  <div class="hkLegend"><b>↑ 北</b><span>● 現在地</span><b>◆ 目的地</b><small>訓練用</small></div></div>
  <div class="hkStack"><div class="hkKicker">${period(s)}　／　${status(s)}</div>
  <h3>${s.step + 1}. ${objective(s)}</h3><p>${task[2]}</p>
- ${isPlan ? schedule(s) : `<p class="hkNote">${plan.town ? "高架下の低い道は通行止め。" + roads[s.route] + "を目指そう。" : s.step===8 ? "表示を見て、ハルの場所を探そう。" : "黄色い線をたどって「" + goal.name + "」へ。"}地図の上が北だよ。</p>`}
- ${root.classList.contains("hkCorner") ? next("back", "道に戻る") : next("go", world.snap().near ? "調べる" : "案内で歩く")}
- ${btn("back", "自分で歩く")}</div></div>`,
+ ${isPlan ? schedule(s) : `<p class="hkNote">${plan.town ? "高架下の低い道は通行止め。" + roads[s.route] + "を目指そう。" : s.step===8 ? "表示を見て、ハルの場所を探そう。" : "周りを見回して「" + goal.name + "」を探そう。"}地図の上が北だよ。</p>`}
+ ${next("back", "探索に戻る")}</div></div>`,
       false,
       (el) => {
         hkAtlas.paint(el.querySelector("canvas"), plan, p, goal, route, { s, full: true, trace: true });
@@ -35284,7 +34828,7 @@ const haruQuest = (() => {
  <div class="hkKicker">${period(s)}　・　${objective(s)}</div>
  <div class="hkTwo">${btn("plan", icon("map") + "家族の約束")}${btn("lines", icon("voice") + "会話の記録")}
  ${btn("photo", icon("camera") + "写真を撮る")}${btn("reset", "入口に戻る")}</div>
- <div class="hkNote">左下の丸か矢印・WASDで歩きます。${root.classList.contains("hkCorner")?"今は自分で道を選びます。床や道をタップしても歩けます。":"黄色いボタンで自動案内と調べる。目的地は地図でも見られます。"}<br>${world.flat ? "地図で歩くときは上が北です。" : "ドラッグで周りを見る　Q・Eで左右に向く　Rで進行方向へ　Vで視点切替　"}Mで地図　スペースで操作</div>
+ <div class="hkNote">左下の丸か矢印・WASDで歩きます。床や道をタップしても歩けます。近くで調べよう。<br>${world.flat ? "地図で歩くときは上が北です。" : "ドラッグで周りを見る　Q・Eで左右に向く　Rで正面へ　Vで視点切替　"}Mで地図　スペースで操作</div>
  <details><summary>音量・字幕・表示</summary>${landscapeSettings()}${world.flat ? "" : hkQuality.button()}${btn("flat", world.flat ? "３Ｄで歩く" : "地図で歩く", "hkWideButton")}</details>
  <div class="hkTwo">${btn("home", "記録してタイトルへ")}${next("back", "続ける")}</div>
  <small>${notebook.persistent ? "歩いた場所を防災手帳に自動で記録します。" : "この環境では、画面を閉じると記録が消えます。"}</small></div>`,
@@ -35530,7 +35074,7 @@ const haruQuest = (() => {
       `<div class="hkSplit">
  <div class="hkStack">
  <div class="hkAtlas"><canvas width="905" height="763"></canvas><div class="hkLegend"><span>● 現在地</span><b>◆ 次の目的地</b></div></div>
- ${s.detour >= 0 ? next("go", "探し物まで歩く") : btn("back", "自分で歩く")}
+ ${btn("back", "探索に戻る")}
  </div>
  <div class="hkStack">
  <div class="hkKicker">２日前の寄り道　・　任意</div>
@@ -38786,7 +38330,7 @@ const aqGallery = (() => {
         '<div class="hkAtlas aqAtlas"><canvas width="1080" height="740" aria-label="２階の４つの展示"></canvas></div>' +
           `<div class="aqLegend">▲ 現在地　・　北が上　・　訓練用</div>`,
         kicker("見晴らしホール　／　発見　" + score(data) + " / 4") +
-          `<h3>どの展示に行く？</h3><p>目的地を選ぶと、会場を歩いて移動します。見学はいつでも中断できます。</p>` +
+          `<h3>どの展示に行く？</h3><p>気になる展示の名前と地図を見比べて、会場を歩いて探そう。好きな順に回れるよ。</p>` +
           cards
             .map((label, i) =>
               btn(
@@ -38882,7 +38426,7 @@ const aquaQuest = (() => {
         const j = aqTrip.plan(s).targets.findIndex((g) => hkTrip.distance(p, g) < 1.14);
         if (j !== nearby && j !== -1 && s.exhibit !== j) {
           s.exhibit = j;
-          world.refresh();
+          world.refresh(true, true);
           update();
           tip("「調べる」で" + aqGallery.cards[j] + "を開きます。");
         }
@@ -39226,7 +38770,7 @@ const aquaQuest = (() => {
           (planMode
             ? `<ol class="aqPlan">${titles.map((t, i) => `<li class="${i === s.step ? "isHere" : ""}">${i < s.step ? "✓" : i + 1}　${t}</li>`).join("")}</ol>`
             : "") +
-          (signsOnly(s) ? "" : next("go", near ? "調べる" : "案内で歩く")) +
+          (near ? next("go", "調べる") : "") +
           btn("back", "自分で歩く"),
       ),
       false,
@@ -39241,7 +38785,7 @@ const aquaQuest = (() => {
       "冒険をひと休み",
       `<div class="hkStack">${kicker(roomName(s) + "　／　" + objective(s))}
  <div class="hkTwo">${btn("plan", icon("map", 22) + (s.tour ? "展示を選ぶ" : "案内図と予定"))}${btn("lines", icon("voice", 22) + "会話の記録")}${btn("photo", icon("camera", 22) + "写真を撮る")}${btn("reset", "この階の入口へ")}</div>
- ${note("左下の丸か矢印・WASDで歩きます。" + (signsOnly(s)?"今は床や階段をタップして進めます。":"黄色いボタンで案内や調べる操作。") + (world.flat ? "地図の上が北です。" : "ドラッグで見回す　Q・Eで向きを変える　Vで目線　") + "Mで地図　スペースで操作")}
+ ${note("左下の丸か矢印・WASDで歩きます。" + "床や階段をタップしても進めます。近くで調べよう。" + (world.flat ? "地図の上が北です。" : "ドラッグで見回す　Q・Eで向きを変える　Vで目線　") + "Mで地図　スペースで操作")}
  <details><summary>音量・字幕・画質と歩き方</summary>${landscapeSettings()}${world.flat ? "" : hkQuality.button()}${btn("flat", world.flat ? "３Ｄで歩く" : "地図で歩く", "hkWideButton")}</details>
  <div class="hkTwo">${s.tour ? btn("exitGallery", "見学を終える") : btn("home", "記録してタイトルへ")}${next("back", "続ける")}</div>
  <small>${s.tour ? "発見を防災手帳に記録します。避難の途中記録は残ります。" : notebook.persistent ? "防災手帳に自動で記録します。" : "この環境では、閉じると記録が消えます。"}</small></div>`,
@@ -39432,8 +38976,8 @@ const aquaQuest = (() => {
       s.exhibit = +key.at(-1);
       world.refresh();
       update();
-      if (!world.snap().near) say(cue(s));
-      return world.go();
+      if (world.snap().near) return world.go();
+      return say(cue(s));
     }
     if (key === "intro") return intro();
     if (key === "start") return begin(aqTrip.defaults(data.finish[0] && !data.finish[1] ? 1 : 0));
@@ -45627,15 +45171,15 @@ function help() {
     `
     <p>東京の架空の街で、豪雨と台風の２つのクエストに挑戦。安全な場所を目指そう！</p>
     <h3>${tile("home", 30)}3Dクエスト</h3>
-    <p>矢印キーか左下のスティックで歩き、黄色い輪に近づいてスペースキーか画面のボタンで調べよう。自宅のテレビで情報を確認して、水・薬・スマホを準備。玄関を出たら、分かれ道で足元を見て進む道を決めよう。台風編では、おばあちゃんと一緒に歩ける入口を探そう。学校の体育館では受付を済ませて緑のマットへ。左上の「ミッション手帳」で行き先を決められるよ。</p>
-    <h3>${tile("home", 30)}ハルと風の丘</h3><p>台風が来る前に家族と避難の約束を決め、当日は犬のハルも一緒に高台へ。黄色いボタンで足元の印まで移動し、もう一度押して調べよう。２日前の「ハルの探し物」は自由に遊べるよ。防災手帳から途中の場面や、避難先ごとの記録が開けるよ。</p>
+    <p>床をタップするか、矢印キーや左下のスティックで歩こう。気になる物のそばでスペースキーか画面のボタンを押すと調べられるよ。自宅のテレビで情報を確認して、水・薬・スマホを準備。玄関を出たら、分かれ道で足元を見て進む道を決めよう。台風編では、おばあちゃんと一緒に歩ける入口を探そう。学校の体育館では受付でもらった番号と同じ札のマットを探そう。手がかりは左上の「ミッション手帳」にあるよ。</p>
+    <h3>${tile("home", 30)}ハルと風の丘</h3><p>台風が来る前に家族と避難の約束を決め、当日は犬のハルも一緒に高台へ。部屋を歩いて、気になる場所の近くで調べよう。２日前の「ハルの探し物」は自由に遊べるよ。防災手帳から途中の場面や、避難先ごとの記録が開けるよ。</p>
     <h3>${tile("map", 30)}東京の川を調べる</h3>
     <p>東京都水防災総合情報システムの使い方を練習しよう。「情報センター」で４つの端末を回ったら、「公式の使い方」から家の人と近くの観測所を探そう。ゲームの地図は過去の記録だよ。</p>
     ${secondary("tokyoCourse", "３Ｄ水防情報センターの案内")}
     <h3>${tile("book", 30)}防災手帳と続きから</h3>
     <p>３Ｄの右上のメニューか「？」から記録して、タイトルの「続きから」で再開できるよ。持ち出し袋、雨の実験室、まちづくり工房、防災教室、学校での伝言にも挑戦してみよう。冒険アルバムで歩いた道を再生したり、「手帳の引っ越し」でファイルに記録を残したりできるよ。</p>
     <h3>${tile("flag", 30)}いろいろな場所で</h3><p>駅前では坂の上の図書館へ。川原のキャンプでは家族と森の丘へ向かい、３台のカメラで川の変化を比べよう。夜の訓練では自宅の階段を上るよ。</p><h3>${tile("walk", 30)}歩く・止まる</h3>
-    <p>自動案内が出る場面では、黄色いボタンか G キーで次の目印まで歩くよ。目印を直接押しても移動できるよ。歩いているときの会話は右上のメニューか「？」、または L キーで読み返せるよ。</p>
+    <p>歩きたい床や道を直接押してみよう。近づくと、そこにある物を調べられるよ。歩いているときの会話は右上のメニューか「？」、または L キーで読み返せるよ。</p>
     <h3>${tile("flag", 30)}地下50ｍの水の道</h3><p>見学館でポトと出会って、地下調節池を調べよう。見学中はカメラボタンから写真を防災手帳に残せるよ。</p>
     <h3>${tile("flag", 30)}駅前の大雨</h3>
     <p>駅前で突然の大雨。いつもの道で帰れるか、駅員さんに聞いて確かめよう。</p>
@@ -46230,7 +45774,6 @@ document.addEventListener("click", (e) => {
     }
     return speak(btn.dataset.group, true);
   }
-  if (key === "autoTurn") return walkCamera.toggle(btn);
   if (key === "captionToggle") {
     showCaptions = !showCaptions;
     btn.setAttribute("aria-pressed", String(showCaptions));
