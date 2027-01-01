@@ -17605,6 +17605,56 @@ dialog.stageDialog {
     font-size: 13px;
   }
 }
+.walkView.pocketTrip[data-junction="house"] .hazardInfo {
+  white-space: nowrap;
+  padding-inline: 7px;
+  gap: 3px;
+}
+@media (min-height: 640px) {
+  .walkView[data-junction="house"]:not(.expanded):has(.spoken) .nightNote.startHint:not(.blocked):not([hidden]) {
+    display: block;
+    bottom: calc(194px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 460px) and (max-width: 685px) {
+  .walkView[data-junction="house"] .nightWater { display: none; }
+}
+@media (max-height: 520px) and (min-width: 481px) {
+  .walkView.pocketTrip[data-junction="house"] .hazardInfo {
+    font-size: 11px;
+  }
+}
+.walkView[data-junction="house"] .guideNeedle {
+  background: #c7f0ff;
+  color: #15385a;
+}
+.walkView[data-junction="house"] .spoken {
+  bottom: calc(124px + env(safe-area-inset-bottom)) !important;
+  pointer-events: none;
+}
+.walkView[data-junction="house"]:has(.spoken) .nightNote:not(.blocked) {
+  display: none;
+}
+.walkView[data-junction="house"]:has(.nightNote.blocked) .spoken {
+  bottom: calc(184px + env(safe-area-inset-bottom)) !important;
+}
+.nightNote {
+  padding: 7px 10px;
+  font-size: clamp(13px, 1.85vw, 16px);
+}
+@media (max-height: 520px) {
+  .walkView[data-junction="house"] .spoken {
+    bottom: calc(13px + env(safe-area-inset-bottom)) !important;
+    max-width: calc(100% - 262px);
+  }
+  .walkView[data-junction="house"]:has(.nightNote.blocked) .spoken {
+    bottom: calc(59px + env(safe-area-inset-bottom)) !important;
+  }
+  .nightNote {
+    max-width: calc(100% - 260px);
+    font-size: 12px;
+  }
+}
 .crossResult {
   display: flex;
   gap: 12px;

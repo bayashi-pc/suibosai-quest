@@ -9243,7 +9243,7 @@ function makeAtlas(root, exterior, wet) {
         rect(0, -3.62, 13.18, 6.34, "#eeb983");
         rect(0, 5.41, 9.19, 2.72, "#cb895d");
         for (const k of [-1, 1]) {
-          rect(k * 2, 1.8, 3.25, 4.5, (k === 1) !== up ? "#fff19a" : "#617b9c");
+          rect(k * 2, 1.8, 3.25, 4.5, (k === 1) !== up ? "#e1aa73" : "#617b9c");
           for (let y = -0.43; y < 4.04; y += 0.34) rect(k * 2, y, 3.26, 0.047, "#965944");
         }
         if (up) {
@@ -9251,6 +9251,11 @@ function makeAtlas(root, exterior, wet) {
           rect(-5.23, -4.38, 2.06, 3.63, "#e6f9ff", "#60737e", 2);
           rect(5.22, -5.41, 2.7, 1.02, "#9a623b");
         } else {
+          rect(-1.21, -1.35, 2.22, 1.37, "#be5145");
+          rect(-3.04, -.35, 5.89, .39, "#3396ce");
+          const {x,y,w,d} = navigation.basket;
+          rect(x,y,w,d, "#35516a","#fff4d3",2);
+          if (detail) textAt(u(-2.6), v(.35), "道路冠水", 18);
           rect(-3.42, -4.41, 4.15, 3.63, "#43879c");
           rect(-5.59, -4.31, 1.49, 3.52, "#da674f");
           rect(-3.03, -4.49, 1.68, 1.95, "#96552f");
@@ -9361,7 +9366,7 @@ function makeAtlas(root, exterior, wet) {
       const info = buttons.length
         ? "光るマークを押すと、そこまで案内するよ"
         : nightMode
-          ? "黄色の道をたどって上の階へ"
+          ? "青い矢印が現在地。階段や部屋を見比べよう"
           : city
             ? "青い矢印が今いる建物だよ"
             : exterior.streetPath ? "黄色の線は次の目印まで。道は自分で選ぼう" : "黄色の道をたどって高台へ";
@@ -9391,18 +9396,7 @@ function makeAtlas(root, exterior, wet) {
         [20, 20],
         [12, 20.9],
       ];
-    else if (nightMode)
-      points = navigation.returning
-        ? [
-            [-2, 5],
-            [-2, -1.43],
-            [0.34, -3.64],
-          ]
-        : [
-            [2, -1.5],
-            [2, 5.06],
-            [-2, 5.06],
-          ];
+    else if (nightMode) points = [];
     else if (points.length) points.unshift([shown.x, shown.y]);
     const d = points.map(([x, y], i) => (i ? "L" : "M") + u(x) + " " + v(y)).join(" ");
     under.setAttribute("d", d);
@@ -11159,9 +11153,238 @@ function makeFamily(T, scene, exterior, grandma, separate = false) {
 ;
 "use strict";
 
+// Night drill. Movement is in house coordinates on three stacked floors.
+// A tap has to hit the floor the player is on, a tread, or the shared landing.
+const nightPath = (() => {
+  const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+  let last = null;
+  function setup(T, root, p, saved, house) {
+    const { H, toe, top, W, D, group, floor } = house;
+    const slope = H / (top - toe);
+    let side = saved?.nightPath?.side ?? (last === null ? Math.floor(Math.random() * 2) : 1 - last);
+    if (saved && !saved.nightPath && !saved.turning && Math.abs(saved.y + 1.72) < 1)
+      side = Number(saved.x < 2);
+    last = side;
+    const state = (g.nightPath = {
+      side,
+      door: !!saved?.nightPath?.door,
+      basket: !!saved?.nightPath?.basket,
+    });
+    const basket = { x: side ? 2.8 : 1.2, y: -1.72, w: 1.46, d: 1.14 };
+    const obstructs = (x, y, r) =>
+      Math.abs(x - basket.x) < basket.w * 0.5 + r && Math.abs(y - basket.y) < basket.d * 0.5 + r;
+    if (saved && !saved.turning && obstructs(saved.x, saved.y, 0.36)) saved.y = -2.85;
+    // A wheeled laundry basket, with towels, a folded blanket and handles.
+    function draw(b, lamp) {
+      const { x, y } = basket;
+      const ink = "233750",
+        blue = "26619c",
+        edge = "77dbdb";
+      for (const i of [-1, 1])
+        for (const j of [-1, 1]) {
+          b(x + i * 0.53, y + j * 0.39, 0.04, 0.18, 0.18, 0.21, ink);
+          b(x + i * 0.53, y + j * 0.39, 0.244, 0.095, 0.09, 0.56, edge);
+        }
+      b(x, y, 0.185, 1.39, 1.07, 0.16, ink);
+      b(x, y, 0.342, 1.31, 0.99, 0.52, blue);
+      for (const i of [-1, 1]) {
+        for (let k = -4; k <= 4; k++) b(x + k * 0.14, y + i * 0.51, 0.39, 0.064, 0.044, 0.37, "428ecc");
+        b(x + i * 0.66, y, 0.4, 0.06, 1, 0.42, "347ab3");
+        b(x + i * 0.654, y, 0.89, 0.068, 0.61, 0.14, ink);
+        for (const j of [-1, 1]) b(x + i * 0.654, y + j * 0.277, 0.935, 0.068, 0.064, 0.22, ink);
+        b(x + i * 0.654, y, 1.151, 0.07, 0.62, 0.069, edge);
+      }
+      b(x, y, 0.854, 1.46, 1.136, 0.093, edge);
+      for (const [i, tint] of ["e25a48", "f78e4b", "fff4d1"].entries()) {
+        const z = 0.944 + i * 0.126;
+        b(x - 0.21, y + 0.028, z, 0.77, 0.81, 0.128, tint);
+        b(x - 0.381, y - 0.384, z + 0.009, 0.114, 0.019, 0.103, "ffbd63");
+      }
+      b(x + 0.39, y, 0.936, 0.34, 0.87, 0.311, "ffbc3e");
+      b(x + 0.39, y - 0.44, 1.01, 0.28, 0.029, 0.17, "fff3d1");
+      for (const i of [-1, 1]) lamp(x + i * 0.455, y - 0.552, 0.266, 0.245, 0.034, 0.065, "fff4b4");
+    }
+    let target = null,
+      lastNote = "",
+      stuck = 0,
+      arrived = false;
+    const marker = new T.Mesh(
+      new T.RingGeometry(0.18, 0.27, 20),
+      new T.MeshBasicMaterial({ color: 0xe1fcff, side: T.DoubleSide }),
+    );
+    group.add(marker);
+    marker.visible = false;
+    const note = document.createElement("aside");
+    note.className = "streetNote nightNote";
+    note.setAttribute("role", "status");
+    root.append(note);
+    root.dataset.junction = "house";
+    const block = side ? "右側" : "左側";
+    const startHint = "床や階段をタップして歩こう";
+    const show = (text, warning = false) => {
+      if (text === lastNote) return;
+      lastNote = text;
+      note.hidden = !text;
+      note.classList.toggle("startHint", text === startHint);
+      note.classList.toggle("blocked", warning);
+      note.textContent = text;
+      note.setAttribute(
+        "aria-label",
+        text + (p.y < toe && p.h < H ? "。玄関の外は冠水。階段の" + block + "に青いかご" : ""),
+      );
+    };
+    function cancel() {
+      target = null;
+      marker.visible = false;
+      stuck = 0;
+    }
+    function walkTo(ray, nav) {
+      const o = ray.origin,
+        d = ray.direction;
+      const up = nav.returning;
+      // Solve z = base + k * north for each visible walkable plane. Selection
+      // never teleports between the bedroom and lounge at the same plan point.
+      let best = Infinity,
+        hit = null;
+      function plane(base, k, lo, hi, left, right, flight = 0) {
+        const den = d.y + k * d.z;
+        if (den >= -0.002) return;
+        const t = (base - k * o.z - o.y) / den;
+        if (t < 0 || t >= best) return;
+        const x = o.x + t * d.x,
+          y = -o.z - t * d.z;
+        if (x < left || x > right || y < lo || y > hi) return;
+        best = t;
+        hit = { x, y, flight };
+      }
+      plane((up ? 2 * H : 0) + 0.053, 0, -D - 0.26, toe, -W, W);
+      plane(H + 0.053, 0, top, D + 0.24, -4.56, 4.56);
+      if (!up || nav.landing) plane(0.109 - slope * toe, slope, toe, top, 0.27, 3.73, 1);
+      if (up || nav.landing) plane(2 * H + 0.109 + slope * toe, -slope, toe, top, -3.73, -0.27, -1);
+      // Tapping the actual door glass approaches the dry side of the mat.
+      // A tap above the windows never goes through the wall to another floor.
+      if (!up && p.y < toe && d.z < -0.001) {
+        const t = (0.69 - o.z) / d.z;
+        const x = o.x + t * d.x,
+          z = o.y + t * d.y;
+        if (t > 0 && t < best && x > -2.16 && x < -0.22 && z > 0 && z < 3.09)
+          hit = { x: -1.2, y: -1.55, flight: 0 };
+      }
+      cancel();
+      if (!hit) return;
+      let { x, y, flight } = hit;
+      if (flight) {
+        // Pick a lane where the player taps. A tap across the stairwell
+        // only crosses the landing. A second tap picks a flight.
+        x = flight * clamp(flight * x, 1.04, 2.96);
+        if (nav.landing && p.x * flight < 0.85) {
+          y = 5.14;
+        } else if (nav.landing) y = -1.28;
+        else y = up ? -1.28 : 5.14;
+      } else if (y > top) {
+        y = clamp(y, 4.76, 5.44);
+        x = clamp(x, -3.61, 3.61);
+        if (!nav.landing && !up && x < 0.9) x = clamp(p.x, 1.04, 2.96);
+      } else {
+        x = clamp(x, -5.97, 5.97);
+        y = clamp(y, -6.06, -0.99);
+      }
+      target = { x, y };
+      marker.visible = true;
+      marker.position.set(x, floor(x, y) + 0.058, -y);
+      marker.rotation.x = -Math.PI / 2;
+    }
+    let reachedLanding = !!saved && (saved.turning || saved.y >= top);
+    function check(nav, dx, dy, travel, dt) {
+      if (arrived) return;
+      if (nav.floorNo === 3 && p.y <= -2.36 && p.y >= -5.06 && p.x >= -1.81 && p.x <= 2.52) return true;
+      const moving = Math.hypot(dx, dy);
+      if (nav.landing) reachedLanding = true;
+      if (reachedLanding && !nav.returning && p.y < top && p.y > toe && dy < 0) {
+        if (target && p.y < top - 0.5) cancel();
+        show("この階段は１階に下りるよ", true);
+        return;
+      }
+      const nearExit = !nav.returning && p.y > -2.28 && p.y < toe && p.x < 0.05 && p.x > -2.57;
+      if (nearExit && dy > 0) {
+        if (!state.door) {
+          state.door = true;
+          tripFeedback.choice(false);
+          notebook.save();
+        }
+        cancel();
+        show("玄関の外は水で足元が見えないよ", true);
+        return;
+      }
+      if (target && Math.hypot(p.x - target.x, p.y - target.y) < 0.088) cancel();
+      if (moving < 0.001 && note.classList.contains("blocked")) return;
+      const blocked = moving > 0.001 && travel < moving * 0.45;
+      if (blocked) {
+        if (nav.landing && dy > 0) {
+          cancel();
+          show("この家では２階にも水が届く想定だよ", true);
+          return;
+        }
+        if (nav.landing && p.x * dx < 0 && p.y < top + 0.5) {
+          cancel();
+          show("あと一歩、踊り場の奥へ", true);
+          return;
+        }
+        stuck += dt;
+        if (!nav.returning && obstructs(p.x + dx, p.y + dy, 0.369)) {
+          if (!state.basket) {
+            state.basket = true;
+            notebook.save();
+          }
+          cancel();
+          show("かごの横を通れそうだよ", true);
+          return;
+        }
+        if (stuck > 0.15) {
+          cancel();
+          show(nav.landing ? "段の向きと階数を見てみよう" : "少し向きを変えてみよう", true);
+        }
+        return;
+      }
+      stuck = 0;
+      if (nearExit) show("玄関の外は水で足元が見えないよ", true);
+      else if (nav.landing) show(nav.returning ? "上り階段の先に何がある？" : "水の高さの印より上へ");
+      else if (nav.floorNo === 3) show("緑のマットで家族と合流");
+      else if (!nav.returning && p.y < toe) show(startHint);
+      else show("");
+      return false;
+    }
+    function finish() {
+      arrived = true;
+      cancel();
+      note.remove();
+      delete root.dataset.junction;
+    }
+    return {
+      basket,
+      draw,
+      obstructs,
+      walkTo,
+      check,
+      cancel,
+      finish,
+      get choosing() {
+        return !arrived;
+      },
+      get target() {
+        return target;
+      },
+    };
+  }
+  return { setup };
+})();
+
+;
+"use strict";
+
 // Night drill. East, north and height are measured in metres. Both flights
 // share a landing. The first and third rooms occupy the same footprint.
-function buildNightHouse(T, scene, kit) {
+function buildNightHouse(T, scene, kit, root, player, pointData) {
   const W = 6.6,
     D = 6.8,
     H = 3.6,
@@ -11367,24 +11590,6 @@ function buildNightHouse(T, scene, kit) {
     );
     rainPanels.push({ geom, h });
   }
-  function floorArrow(parent, x, y, z, angle) {
-    const arrow = part(parent);
-    arrow.position.set(x, z, -y);
-    arrow.rotation.y = angle;
-    for (let j = 0; j < 2; j++)
-      for (let i = -3; i <= 3; i++)
-        lamp(
-          i * 0.105,
-          0.25 - j * 0.35 - Math.abs(i) * 0.08,
-          0,
-          0.11,
-          0.195,
-          0.019,
-          j === 0 ? "ffe548" : "ffad29",
-        );
-    flush(arrow);
-    return arrow;
-  }
   const sideWalls = [];
   function ends(parent, z) {
     for (const s of [-1, 1]) {
@@ -11422,6 +11627,17 @@ function buildNightHouse(T, scene, kit) {
         0.18,
         "6098c2",
       );
+    // The same flood visible through the side window is backed up against
+    // the street side of the closed doors. Leave the interior floor dry.
+    flush(entrance);
+    const water = part(entrance);
+    lamp(-1.19 + s * 0.455, -0.661, 1.01, 0.66, 0.031, 0.53, "236aa8");
+    lamp(-1.19 + s * 0.455, -0.667, 1.52, 0.66, 0.033, 0.047, "7ee5ef");
+    for (let n = 0; n < 4; n++)
+      lamp(-1.19 + s * 0.455 + (n % 2 ? 0.14 : -0.1), -0.693, 1.08 + n * 0.106, 0.16, 0.025, 0.025, "74caed");
+    flush(water);
+    water.userData.pane = true;
+    ripples.push(water);
     b(-1.19 + s * 0.17, -0.69, 0.83, 0.085, 0.18, 0.45, "ffcd66");
   }
   label(entrance, -1.19, -0.56, 3.25, 1.61, 0.46, "玄 関", "#8a4339");
@@ -11470,8 +11686,9 @@ function buildNightHouse(T, scene, kit) {
   b(0, -D - 0.14, 0, W * 2, 0.27, H, "376478");
   b(0, -D, 0, W * 2, 0.16, 0.22, oak);
   flush(southWall);
-  floorArrow(lower, 2, -2.63, 0.046, 0);
-  floorArrow(lower, 2, -1.41, 0.046, 0);
+  const route = nightPath.setup(T, root, player, pointData, { H, toe, top, W, D, group, floor });
+  route.draw(b, lamp);
+  flush(lower);
 
   // Each flight has 18 separate treads and paired handrails. Collision
   // follows the pitch line to avoid camera bob at every riser.
@@ -11485,7 +11702,9 @@ function buildNightHouse(T, scene, kit) {
       const y = side === 1 ? toe + (i + 0.5) * run : top - (i + 0.5) * run;
       const z = z0 + (i + 1) * rise;
       b(cx, y, z - 0.47, 3.38, run + 0.006, 0.42, "945637");
-      b(cx, y, z - 0.085, 3.43, run + 0.036, 0.081, i % 2 ? "efac62" : "ffa956");
+      b(cx, y, z - 0.085, 3.43, run + 0.036, 0.081, i % 2 ? "dfa35e" : "ffb968");
+      // Pale nosing defines each tread when viewed from above.
+      b(cx, y - side * (run * 0.5 - 0.016), z - 0.002, 3.05, 0.034, 0.012, "ffe09c");
       for (const s of [-1, 1]) {
         const x = cx + 1.6 * s;
         b(x, y, z - 0.21, 0.13, run + 0.01, 0.33, ink);
@@ -11493,17 +11712,6 @@ function buildNightHouse(T, scene, kit) {
         if (i % 2 === 0) b(x, y, z, 0.087, 0.086, 1, blue);
         lamp(x - s * 0.08, y - side * run * 0.41, z + 0.014, 0.055, 0.14, 0.054, "ffdb71");
       }
-      if (i % 5 === 1)
-        for (let j = -3; j <= 3; j++)
-          lamp(
-            cx + 0.101 * j,
-            y - side * run * 0.56,
-            z - 0.199 + (0.09 - Math.abs(j) * 0.026),
-            0.106,
-            0.039,
-            0.084,
-            "ffdb42",
-          );
     }
     for (const sign of [-1, 1]) {
       for (const [y, z] of [
@@ -11574,9 +11782,26 @@ function buildNightHouse(T, scene, kit) {
   lamp(-0.44, 6.169, H + 1.16, 0.12, 0.02, 0.12, "ffe794");
   flush(hall);
   windowBay(hall, 0, D, H + 1.11, 7.32, 2.19, 1);
-  label(hall, 0, D - 0.14, H + 3.61, 3.44, 0.51, "２階　折り返し");
-  for (const x of [1.54, 0, -1.5]) floorArrow(hall, x, 5.04, H + 0.043, Math.PI / 2);
-  floorArrow(hall, -2.27, 4.59, H + 0.044, Math.PI);
+  // An assumed waterline, painted on the wall, distinguishes the landing
+  // from the stocked room. These are fixed signs in the house.
+  label(hall, 0, D - 0.14, H + 3.61, 3.44, 0.51, "２階　踊り場");
+  for (const side of [-1, 1]) {
+    const x = side * 2.04;
+    b(x, D - 0.34, H + 2.31, 1.97, 0.15, 0.68, blue);
+    label(
+      hall,
+      x,
+      D - 0.432,
+      H + 2.65,
+      1.94,
+      0.61,
+      side < 0 ? "３階　上り" : "１階　下り",
+      side < 0 ? "#11665d" : "#704333",
+    );
+  }
+  for (const s of [-1, 1]) lamp(2.93 * s, D - 0.237, H + 1.88, 3.26, 0.07, 0.066, "63c9f1");
+  label(hall, 0, D - 0.29, H + 1.91, 3.02, 0.56, "想定浸水ライン", "#125395");
+  flush(hall);
   const thirdZ = 2 * H;
   // Third-floor refuge. Supplies are already here. The player never has
   // to go back downstairs to collect anything.
@@ -11645,42 +11870,8 @@ function buildNightHouse(T, scene, kit) {
   flush(balcony);
   label(balcony, 1.49, toe - 0.11, thirdZ + 0.6, 2.7, 0.55, "３階　備蓄あり", "#13766b");
   label(view, -5.26, -D + 0.18, thirdZ + 2.48, 1.94, 0.6, "３階　寝室", "#0d5a6c", true);
-  const finishRing = new T.Mesh(
-    new T.RingGeometry(0.84, 0.919, 20),
-    new T.MeshBasicMaterial({ color: 0xffde45, side: T.DoubleSide }),
-  );
-  finishRing.rotation.x = -Math.PI / 2;
-  finishRing.position.set(0.34, thirdZ + 0.064, 3.64);
-  upper.add(finishRing);
-  const doorRing = new T.Mesh(
-    new T.RingGeometry(0.58, 0.641, 16),
-    new T.MeshBasicMaterial({ color: 0xff8855, side: T.DoubleSide }),
-  );
-  doorRing.rotation.x = -Math.PI / 2;
-  doorRing.position.set(-1.22, 0.06, 1.55);
-  lower.add(doorRing);
-  const targets = [
-    {
-      key: "flood",
-      x: -1.22,
-      y: -1.55,
-      z: 1.6,
-      ring: doorRing,
-      name: "道路は冠水",
-      icon: "warn",
-      action: "玄関の状況を確認",
-    },
-    {
-      key: "refuge",
-      x: 0.34,
-      y: -3.64,
-      z: thirdZ + 1.51,
-      ring: finishRing,
-      name: "家族と合流",
-      icon: "flag",
-      action: "家族と合流する",
-    },
-  ];
+  // The mat itself is the destination, with no marker over the floor.
+  const targets = [];
   const houseLight = point(-3.33, -3.96, 2.11, 0xffb256, 11, 6.9);
   point(2.87, -1.76, 2.8, 0xffbe6d, 12, 7);
   point(-0.02, 5.52, H + 2.05, 0xffcb79, 15, 8.4);
@@ -11690,7 +11881,7 @@ function buildNightHouse(T, scene, kit) {
     houseLight.intensity = 11 + Math.sin(t * 4) * 0.28;
     for (const m of ripples) {
       m.position.y = 0.045 * Math.sin(t * 1.48);
-      m.position.x = 0.068 * Math.sin(t * 2.11);
+      if (!m.userData.pane) m.position.x = 0.068 * Math.sin(t * 2.11);
     }
     for (const { geom, h } of rainPanels) {
       const a = geom.attributes.position.array;
@@ -11731,6 +11922,7 @@ function buildNightHouse(T, scene, kit) {
     if (y < -D + 0.17 + r || y > D - 0.15 - r || Math.abs(x) > W - 0.19 - r) return false;
     if (y > toe - r - 0.08 && y < top + r + 0.12 && (across < 0.53 + r || across > 3.48 - r)) return false;
     if (y >= top && Math.abs(x) > 4.45 - r) return false;
+    if (!returning && route.obstructs(x, y, r)) return false;
     const obs = furniture[y >= top ? 1 : returning ? 2 : 0];
     return !obs.some(([l, h, b, t]) => x + r > l && x - r < h && y + r > b && y - r < t);
   }
@@ -11739,27 +11931,17 @@ function buildNightHouse(T, scene, kit) {
     return 0.053 + (returning ? 2 - n : n) * H + (n > 0 && n < 1 ? 0.059 : 0);
   }
   function update(p) {
-    if (p.y >= top + 0.42) returning = p.x < 0;
+    if (p.y >= top + 0.42) {
+      // Avoid rapid floor changes at the centre of the landing.
+      if (returning ? p.x > 0.16 : p.x < -0.16) returning = p.x < 0;
+    }
     const inRoom = p.y <= toe + 0.03,
       landing = p.y >= top - 0.03;
     const floorNo = landing ? 2 : returning ? (inRoom ? 3 : 2) : 1;
-    targets[0].disabled = !inRoom || returning;
-    targets[1].disabled = !inRoom || !returning;
-    for (const m of targets) m.ring.visible = !m.disabled;
-    let aim;
-    if (!returning) {
-      if (p.y < toe - 0.29 && (p.x < 1.12 || p.x > 2.9)) aim = [2, -1.47, "階段へ"];
-      else if (p.y < top + 0.76) aim = [2, 5.14, "２階へ"];
-      else aim = [-2, 5.12, "反対側の階段へ"];
-    } else {
-      if (p.y > top && p.x > -1.54) aim = [-2, 5.15, "反対側の階段へ"];
-      else if (p.y > toe - 0.63) aim = [-2, -1.45, "３階へ"];
-      else aim = [0.34, -3.64, "家族と合流"];
-    }
-    return { aim, floorNo, landing, returning };
+    return { floorNo, landing, returning, basket: route.basket };
   }
   function cut(x, y, p) {
-    const low = !returning && p.y < top + 0.55;
+    const low = !returning && p.y < top - 0.04;
     lower.visible = !returning;
     upper.visible = returning;
     second.visible = !low;
@@ -11783,20 +11965,20 @@ function buildNightHouse(T, scene, kit) {
     cut,
     animate,
     update,
-    reset(upper=false) {
+    route,
+    reset(upper = false) {
       returning = upper;
     },
     finish() {
       returning = true;
-      finishRing.visible = false;
+      route.finish();
     },
     spawn: { x: 0.28, y: -5.26, h: 0.053, yaw: 0, pitch: 0.095 },
   };
 }
 
 function nightInfo(door = false) {
-  if (!walking && !door)
-    return openSheet("夜の避難訓練", situations.nightHouse(), "nightInfo nightHouse nightWhy");
+  if (!walking && !door) return initStage(2, true, true);
   openSheet(
     door ? "外はすでに冠水しているよ" : "夜の避難訓練",
     `
@@ -11817,7 +11999,7 @@ function nightReview() {
       <div class="row"><b class="tag">夜の避難訓練</b>${voiceButton()}${soundButton()}${settingsButton()}</div>
       <div class="medal">${tile("up", 89)}</div>
       <h2>３階で家族と合流！</h2>
-      <p class="reason">すでに道路が冠水していたので、外を歩かず、家族と一緒に階段で上の階へ移動できたね。</p>
+      <p class="reason">${g.nightPath?.door ? "玄関で外の水に気づいて、家の中に引き返せたね。" : "冠水した外に出ず、家の中で上の階へ進めたね。"}${g.nightPath?.basket ? "荷物を回り込んで、" : ""}２階の想定浸水ラインより高い寝室に着いたよ。</p>
       ${primary("story", "昼の３Dクエストへ", "play")}
       ${secondary("nightStart", "夜の訓練をもう一度")}
       ${secondary("title", "タイトルに戻る")}
@@ -15161,7 +15343,7 @@ const pocketWalk = (() => {
     openSheet(
       "メニュー",
       `<div class="walkPocketOptions">
-      <p>${walking.manualRoute ? "今は自分で道を決めるところだよ。画面をなぞって見回そう。道をタップするか、左下のスティックで歩けるよ。分かれ道を抜けると案内が戻るよ。" : "黄色いボタンで目印まで歩こう。着いたら同じ場所のボタンで調べよう。自分で歩くときは左下のスティックを使い、見たい方向に画面をなぞろう。"}</p>
+      <p>${walking.area==="house" ? "家の中を見回して、床や階段をタップしよう。スティックでも歩けるよ。踊り場では段の向きに注目してね。" : walking.manualRoute ? "今は自分で道を決めるところだよ。画面をなぞって見回そう。道をタップするか、左下のスティックで歩けるよ。分かれ道を抜けると案内が戻るよ。" : "黄色いボタンで目印まで歩こう。着いたら同じ場所のボタンで調べよう。自分で歩くときは左下のスティックを使い、見たい方向に画面をなぞろう。"}</p>
       ${primary("close", "つづける", "play")}
       <div class="pocketTools">${actions("taskList", drill ? "目標を確認" : "行き先を選ぶ")}${actions("history", "会話を聞く")}</div>
       ${walking.area === "home" ? actions("watchTV", "防災テレビを見る") : ""}
@@ -15302,12 +15484,12 @@ function walkHelp() {
   openSheet(
     "3Dの歩き方",
     `
-    <p>${walking.camp ? campSteps[g.step].info : walking.relay ? relaySteps[g.step].info : walking.station ? stationSteps[g.step].info : walking.area === "studio" ? "放送部の５つの場所で番組を作ろう。取材デスクで資料を選び、編集卓で映像を確認。原稿を書いて音声を確かめたら奥のステージへ。左上の目標で次の場所を選べるよ。" : walking.area === "center" ? "東京都水防災総合情報システムの見方を学ぶ、架空の展示室だよ。４台の端末で調査を終えたら、中央奥の模型の前で報告しよう。地図からも端末を選べるよ。" : walking.area === "campus" ? "晴れた日の学校だよ。廊下の奥に雨量計、左の教室に避難計画、右の理科室に立体地図があるよ。理科室の赤い線をたどると放送部だよ。左上の目標や地図から選べるよ。" : walking.area === "house" ? "外の道路は冠水しているよ。家族と階段を上がろう。２階の踊り場で反対側の階段へ。画面の案内矢印を押すか R キーで進む方を向けるよ。" : walking.area === "home" ? (walking.wet ? "家の中を歩いて、スマホ・飲み水・薬を集めよう。テレビでグラフと河川カメラを確認できるよ。玄関で避難経路を確認して出発しよう。" : "赤い持ち出し袋で家族の荷造りを練習しよう。玄関の輪から外に出られるよ。") : walking.area === "school" ? (walking.wet ? "先生の前で受付を済ませて、緑のマットＢ－２へ移動しよう。" : "避難所を下見しよう。南西の防災教室から校舎へ、南の出入口から街へ行けるよ。") : walking.wet ? "避難訓練中だよ。黄色の目印をたどり、川から離れた坂道を上って学校へ向かおう。" : "晴れた日の街を自由に歩けるよ。地図の４か所で黄色い輪に近づき、「調べる」を押してスタンプを集めよう。"}</p>
+    <p>${walking.camp ? campSteps[g.step].info : walking.relay ? relaySteps[g.step].info : walking.station ? stationSteps[g.step].info : walking.area === "studio" ? "放送部の５つの場所で番組を作ろう。取材デスクで資料を選び、編集卓で映像を確認。原稿を書いて音声を確かめたら奥のステージへ。左上の目標で次の場所を選べるよ。" : walking.area === "center" ? "東京都水防災総合情報システムの見方を学ぶ、架空の展示室だよ。４台の端末で調査を終えたら、中央奥の模型の前で報告しよう。地図からも端末を選べるよ。" : walking.area === "campus" ? "晴れた日の学校だよ。廊下の奥に雨量計、左の教室に避難計画、右の理科室に立体地図があるよ。理科室の赤い線をたどると放送部だよ。左上の目標や地図から選べるよ。" : walking.area === "house" ? "窓の外、足元、壁の水の高さの印を見て、家族が避難できる場所を探そう。床や階段をタップするか、スティックや矢印キーで歩けるよ。" : walking.area === "home" ? (walking.wet ? "家の中を歩いて、スマホ・飲み水・薬を集めよう。テレビでグラフと河川カメラを確認できるよ。玄関で避難経路を確認して出発しよう。" : "赤い持ち出し袋で家族の荷造りを練習しよう。玄関の輪から外に出られるよ。") : walking.area === "school" ? (walking.wet ? "先生の前で受付を済ませて、緑のマットＢ－２へ移動しよう。" : "避難所を下見しよう。南西の防災教室から校舎へ、南の出入口から街へ行けるよ。") : walking.wet ? "避難訓練中だよ。黄色の目印をたどり、川から離れた坂道を上って学校へ向かおう。" : "晴れた日の街を自由に歩けるよ。地図の４か所で黄色い輪に近づき、「調べる」を押してスタンプを集めよう。"}</p>
     <div class="pauseOptions">${secondary("history", "会話を読む　L")}${secondary("pauseWalk", "記録してタイトルへ")}</div><small class="resumeNote">${notebook.persistent ? "このブラウザの「防災手帳」から再開できるよ。" : "この画面を閉じるまでは手帳から再開できるよ。"}</small>
     ${secondary("tokyoExplore", "東京の観測所を調べる")}
     ${secondary("takePhoto", "今の景色を撮影　P")}
     <h3>${tile("walk", 28)}${walking.manualRoute ? "自分で道を探す" : "ワンタッチで歩く"}</h3>
-    ${walking.manualRoute ? "<p>景色を見て、歩きたい道をタップしよう。スティックや矢印キーでも歩けるよ。通れないときは、その場で向きを変えよう。分かれ道を抜けると案内が戻るよ。</p>" : `<p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。${walking?.area === "street" && g?.crossing ? "分かれ道や校門では案内が止まるよ。スティックや矢印キーで進むか、歩きたい道を直接押そう。正面を見るには R キーだよ。" : ""}</p>`}
+    ${walking.area === "house" ? "<p>階段は通りたい側を押してみよう。踊り場では横にも歩けるよ。視点を戻すには「正面を見る」か R キー。向きを変えても足は動かないよ。</p>" : walking.manualRoute ? "<p>景色を見て、歩きたい道をタップしよう。スティックや矢印キーでも歩けるよ。通れないときは、その場で向きを変えよう。分かれ道を抜けると案内が戻るよ。</p>" : `<p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。${walking?.area === "street" && g?.crossing ? "分かれ道や校門では案内が止まるよ。スティックや矢印キーで進むか、歩きたい道を直接押そう。正面を見るには R キーだよ。" : ""}</p>`}
     <details class="helpFold"><summary>キーボード・スマホ・地図の操作</summary>
     <h3>${tile("walk", 28)}パソコン</h3>
     <p>自宅で「ハルにお願い」を押すか、H キーでハルにお手伝いを頼めるよ。WASD または矢印キーで移動。ドラッグや Q・E で見回せるよ。Shift を押しながら移動すると早歩き。V で視点、M で地図、スペースで調べるよ。</p>
@@ -15396,7 +15578,7 @@ function startWalk(wet = false, point = null) {
     </button>
     <nav class="atlasChoices" hidden aria-label="地図から行き先を選ぶ"></nav>
     <div class="atlasTabs" hidden><button data-act="localArea">現在地</button><button data-act="wholeTown">街全体</button><button data-act="enlarge" class="closeAtlas" aria-label="拡大した地図を閉じる">${icon("close", 20)}</button></div>
-    ${upstairs ? `<button class="hazardInfo" data-act="nightInfo">${tile("warn", 23)}道路冠水　家の条件${icon("help", 18)}</button>` : ""}
+    ${upstairs ? `<button class="hazardInfo" data-act="nightInfo">${tile("warn", 23)}<span class="nightWater">道路冠水</span>家の条件${icon("help", 18)}</button>` : ""}
     <div class="walkHint" role="group" aria-label="道案内"><button class="guideTurn" type="button"><span class="guideNeedle">↑</span><span class="guideLabel"></span></button><button type="button" class="guideGo" aria-pressed="false" title="目印まで歩く・止まる（G）">${tile("walk", 22)}<span>歩く</span></button></div>
     <div class="walkingControls">
       <div class="stick" aria-label="移動スティック"><div class="knob"></div></div>
@@ -15739,7 +15921,11 @@ function explore(root, canvas, gl, wet, point = null) {
     if (hint.hidden && wet) return;
     if (!wet && !picked) return taskList();
     assist.set(false);
-    if (routeInput?.choosing) {
+    if (upstairs) {
+      routeInput.cancel();
+      p.pitch = fp ? .27 : .095;
+      focusAngle = navigation.returning ? Math.PI : 0;
+    } else if (routeInput?.choosing) {
       routeInput.cancel();
       p.pitch = fp ? 0.23 : field ? 0.61 : 0.74;
       focusAngle = 0;
@@ -15774,14 +15960,9 @@ function explore(root, canvas, gl, wet, point = null) {
     ? streetChoices.create({ T, root, assist, streets, exterior, p, second, message, point })
     : null;
   const field = excursion ? fieldRoutes.create({ T, root, exterior, camp, p, point, assist }) : null;
-  const routeInput = field || decisions;
+  let routeInput = field || decisions;
   function assistGoal() {
-    if (field?.choosing) return null;
-    if (upstairs && navigation) {
-      const [x, y] = navigation.aim;
-      if (!waypoint || waypoint.x !== x || waypoint.y !== y) waypoint = { x, y };
-      return waypoint;
-    }
+    if (upstairs || field?.choosing) return null;
     if (excursion || area !== "street") return walkGoal;
     if (!wet) return picked;
     if (decisions) return decisions.goal();
@@ -15814,7 +15995,7 @@ function explore(root, canvas, gl, wet, point = null) {
     focusAngle = null;
     if (celebrating) return;
     fp = !fp;
-    p.pitch = fp ? 0.038 : excursion && area === "street" ? 0.61 : wet && area === "street" && !excursion && !walkCamera.autoTurn ? 0.74 : 0.21;
+    p.pitch = fp ? (upstairs ? .26 : 0.038) : upstairs ? .095 : excursion && area === "street" ? 0.61 : wet && area === "street" && !excursion && !walkCamera.autoTurn ? 0.74 : 0.21;
     const btn = $('[data-act="perspective"]');
     btn.innerHTML = icon(fp ? "person" : "look");
     btn.setAttribute("aria-label", fp ? "三人称に切り替える" : "一人称に切り替える");
@@ -15879,6 +16060,11 @@ function explore(root, canvas, gl, wet, point = null) {
   on(stick, "pointermove", (e) => {
     if (e.pointerId === lever) drive(e);
   });
+  // When the mat hides the stick, mobile browsers can synthesize a click
+  // on the review button underneath the departing finger.
+  if (upstairs) stick.addEventListener("touchend", (e) => {
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false, signal: controller.signal });
   function releaseStick(e) {
     if (e.pointerId === lever) {
       jx = jy = 0;
@@ -15925,7 +16111,7 @@ function explore(root, canvas, gl, wet, point = null) {
       celebrating ||
       mapLarge ||
       planner?.open ||
-      (area !== "home" && !(area === "street" && routeInput?.choosing))
+      (area !== "home" && !((upstairs || area === "street") && routeInput?.choosing))
     )
       return;
     const rect = canvas.getBoundingClientRect();
@@ -15937,6 +16123,7 @@ function explore(root, canvas, gl, wet, point = null) {
       },
       eye,
     );
+    if (upstairs) return routeInput.walkTo(ray.ray, navigation);
     if (area === "street") return routeInput.walkTo(ray.ray);
     const items = targets
       .map((m) => [m, m.key === "tv" && television ? television.screen : town.items[m.key]])
@@ -16059,10 +16246,7 @@ function explore(root, canvas, gl, wet, point = null) {
   function walkToMark(m) {
     if (!m || m.disabled || layer.open || mapLarge || celebrating || planner?.open || field?.choosing) return;
     if (m === active) return inspect();
-    if (upstairs && m.key === "flood") {
-      controlsOff();
-      return nightInfo(true);
-    }
+    if (upstairs) return;
     controlsOff();
     if (!upstairs && (!wet || area !== "street" || excursion)) {
       if (!excursion) picked = m;
@@ -16082,7 +16266,7 @@ function explore(root, canvas, gl, wet, point = null) {
     for (const mark of targets) {
       const pin = document.createElement("button");
       pin.type = "button";
-      pin.title = upstairs && mark.key === "flood" ? "訓練の状況を確認" : mark.name + "まで歩く";
+      pin.title = mark.name + "まで歩く";
       pin.setAttribute("aria-label", pin.title);
       pin.className = "landmark" + (mark.found ? " found" : "");
       pin.innerHTML = tile(mark.icon, 25) + `<b>${mark.name}</b><small></small>`;
@@ -16193,7 +16377,7 @@ function explore(root, canvas, gl, wet, point = null) {
     p.yaw += yawDir * dt * 2.12 * mirror;
     let vx = (jx + pressed("ArrowRight", "KeyD") - pressed("ArrowLeft", "KeyA")) * mirror;
     let vy = jy + pressed("ArrowUp", "KeyW") - pressed("ArrowDown", "KeyS");
-    if (area === "street" && routeInput?.target) {
+    if ((upstairs || area === "street") && routeInput?.target) {
       const { x, y } = routeInput.target;
       const d = Math.hypot(x - p.x, y - p.y);
       const a = Math.atan2(x - p.x, y - p.y) - p.yaw;
@@ -16263,7 +16447,8 @@ function explore(root, canvas, gl, wet, point = null) {
     stride += (Math.min(1, (travel / dt) * 0.32) - stride) * (1 - Math.exp(-dt * 16));
     if (upstairs) {
       navigation = town.update(p);
-      if (navigation.landing) cueOnce("landing");
+      if (routeInput.check(navigation, dx, dy, travel, dt)) return assemble();
+      if (navigation.landing && navigation.returning && !routeInput.target) cueOnce("landing");
       if (navigation.floorNo === 3) cueOnce("bedroom");
     } else if (camp) {
       if (g.step < 2 && p.x < -4.32) cueOnce("campFence");
@@ -16334,6 +16519,25 @@ function explore(root, canvas, gl, wet, point = null) {
     }
     const sy = Math.sin(p.yaw),
       cy = Math.cos(p.yaw);
+    if (upstairs && !fp) {
+      // A fixed heading across the switchback leaves the next flight in
+      // view, without spinning the player's camera at the landing.
+      const narrow = clampValue((1.22-eye.aspect)/.72,0,1);
+      const hall = clampValue((center.y-2)/3,0,1);
+      const offset = clampValue(center.x*(.28*narrow+(.8-.19*narrow)*hall),-2.34,2.34);
+      const back = 5.76 + narrow*(1.13+hall*.48);
+      const high = 7.12 + narrow*(2.05+hall*.65) + (p.pitch-.095)*4.1;
+      const cx=center.x-offset,cy0=center.y;
+      const x=cx-sy*back,y=cy0-cy*back;
+      town.cut(x,y,p);
+      eye.position.set(x,center.z+high,-y);
+      eye.lookAt(cx,center.z+.83,-cy0);
+      eye.updateMatrixWorld();
+      sky.position.copy(eye.position);
+      avatar.visible=pup.visible=true;
+      firstFrame=false;
+      return;
+    }
     if (area !== "street") {
       const portrait = !upstairs ? clampValue((0.8 - eye.aspect) / 0.34, 0, 1) : 0;
       const reach = fp
@@ -16455,6 +16659,7 @@ function explore(root, canvas, gl, wet, point = null) {
       return;
     }
     advancePlayer(dt);
+    if (celebrating) return celebrate(dt);
     if (area === "street") decisions?.weather(clock);
     camera(dt);
     if (area === "home" && television) television.refresh(clock);
@@ -16571,7 +16776,8 @@ function explore(root, canvas, gl, wet, point = null) {
     const fromSchool = previous === "school";
     const backFromStudio = previous === "studio" && area === "campus";
     if (upstairs) {
-      town = rooms.house ??= buildNightHouse(T, scene, exterior);
+      town = rooms.house ??= buildNightHouse(T, scene, exterior, root, p, point);
+      routeInput = town.route;
       town.group.visible = true;
       town.reset();
       mirror = 1;
@@ -16798,18 +17004,21 @@ function explore(root, canvas, gl, wet, point = null) {
     const w = root.clientWidth,
       h = root.clientHeight;
     if (upstairs) {
-      const {
-        landing,
-        floorNo,
-        aim: [x, y, name],
-      } = navigation;
-      const mission =
-        landing && p.x > -1.54 ? "反対側の階段へ" : floorNo === 3 ? "家族と合流" : "３階へ上がろう";
+      const { floorNo, returning } = navigation;
+      const mission = floorNo===3 ? "家族と合流" : floorNo===2 ? (returning ? "３階の寝室へ" : "水の高さの印は？") : "家族で避難";
       const here = "夜の訓練　" + floorNo + "階";
       const line = $(".expedition small");
       if (line.textContent !== here) line.textContent = here;
       if (header.textContent !== mission) header.textContent = mission;
-      aim = { x, y, name };
+      hint.hidden = false;
+      interact.hidden = true;
+      const turnText = returning && Math.cos(p.yaw)>0 ? "振り向く" : "正面を見る";
+      if (guideLabel.textContent !== turnText) {
+        guideLabel.textContent = turnText;
+        needle.textContent = "↻";
+        hint.querySelector(".guideTurn").title = turnText+"（R）";
+      }
+      return;
     }
     const order = camp
       ? [campSteps[g.step].key]
@@ -16888,8 +17097,8 @@ function explore(root, canvas, gl, wet, point = null) {
     if (picked?.disabled) picked = null;
     if (picked) aim = picked;
     walkGoal = aim;
-    const goalReached = !!near && (upstairs ? near.key === "refuge" : !aim || aim === near);
-    if (wet) assist.destination(upstairs ? (aim?.name === "家族と合流" ? "家族" : "階段") : tripPlace[aim?.key]);
+    const goalReached = !!near && (!aim || aim === near);
+    if (wet) assist.destination(tripPlace[aim?.key]);
     if (root.classList.contains("firstTrip")) {
       if (area === "home" && !urgent() && !packed()) {
         const prompt = aim?.key === "tv" ? "テレビで川を確認" : second && aim?.key === "phone" ? "家族に連絡" : "持ち物";
@@ -16904,10 +17113,9 @@ function explore(root, canvas, gl, wet, point = null) {
       needle.hidden = !picked;
       if (!picked) guideLabel.textContent = "室内の下見";
     }
-    if (goalReached && !upstairs) track(null);
+    if (goalReached) track(null);
     if (aim && !hint.hidden) {
-      const metres = upstairs ? Math.hypot(aim.x - p.x, aim.y - p.y) : track(aim);
-      if (upstairs) destinationAngle = Math.atan2(aim.x - p.x, aim.y - p.y);
+      const metres = track(aim);
       needle.style.transform = "rotate(" + (destinationAngle - p.yaw) + "rad)";
       const distanceText = Math.ceil(metres) + " m";
       const text = root.classList.contains("firstTrip")
@@ -16923,7 +17131,7 @@ function explore(root, canvas, gl, wet, point = null) {
     drawRadar();
   }
   function indoorAction(m) {
-    if (upstairs) return m.key === "flood" ? nightInfo(true) : assemble();
+    if (upstairs) return;
     if (picked === m) {
       picked = null;
       track(null);
@@ -17317,7 +17525,7 @@ function explore(root, canvas, gl, wet, point = null) {
       drawRadar();
     },
     get manualRoute() {
-      return !!routeInput?.choosing && area === "street";
+      return !!routeInput?.choosing && (upstairs || area === "street");
     },
     get area() {
       return area;
@@ -22966,6 +23174,9 @@ const notebook = (() => {
       trace: trace(s.trace),
     };
     c.stamps = [0, 1, 2, 3].map((i) => c.stamps.includes(i));
+    if (slot === "night" && [0, 1].includes(s.nightPath?.side)) {
+      c.nightPath = { side: s.nightPath.side, door: !!s.nightPath.door, basket: !!s.nightPath.basket };
+    }
     if ((slot === "camp" || slot === "station") && (s.trail?.side === 0 || s.trail?.side === 1)) {
       c.trail = { side: s.trail.side, passed: s.trail.passed === true, changed: s.trail.changed === true };
     }
@@ -23091,6 +23302,7 @@ const notebook = (() => {
       s = point || walking.checkpoint();
     if (!s) return false;
     s.time = Date.now();
+    if (slot === "night" && g.nightPath) s.nightPath = { ...g.nightPath };
     if ((slot === "camp" || slot === "station") && g.trail) s.trail = { ...g.trail };
     if (slot === "camp") {
       s.step = g.step;
@@ -39673,7 +39885,7 @@ const tnHub = (() => {
       "nightInfo",
       "night",
       "steps",
-      "夜の自宅で家族を探そう。この家の中で、家族が集まれる場所はどこかな？",
+      "夜の大雨で家の前が水びたし。足元と水の高さの印を見て、家族と避難しよう。",
     ],
     [
       "地下街",
@@ -41401,17 +41613,6 @@ const situations = (() => {
       option("stationUp",card("libBooks","緑のじゅうたんと絵本","２階","読み聞かせコーナー")),
     );
   }
-  function nightHouse() {
-    return task(
-      "night",
-      line("18:00","外の道路はすでに冠水。家族はまだ１階にいるよ。"),
-      '<div class="lookFacts"><b>この訓練の家</b><p>崖から離れ、洪水で家が倒れたり流されたりする危険が高い区域の外にある頑丈な家。３階は想定される水の高さより上。水が引くまでの水・食料・薬もあるよ。</p></div>',
-      "家族でどこへ向かう？",
-      option("nightStart",card("eveRoom","緑のマットと備蓄のある寝室","家の中","階段で３階へ")) +
-      option("",card("eveStreet","外は道路が水で見えない","玄関の外","歩いて学校へ"),"外の水で足元が見えないよ。この家の条件を見よう。"),
-      '<small class="lookCaption">逃げ遅れた想定です。実際は家や周囲の状況、自治体の情報に応じて早めに行動しましょう。</small>',
-    );
-  }
   function party() {
     const options = [
       option("campSafe","２人と１匹"),
@@ -41487,7 +41688,7 @@ const situations = (() => {
       "手前の台と同じ印を押そう", record,
       '<small class="lookCaption"><ruby>'+rivers[i]+'<rt>'+reading+'</rt></ruby>の展示。印の形や順番、位置はゲーム用です。</small>');
   }
-  return { wire, advise, riverStamp, library, nightHouse, party, report, landing, hall };
+  return { wire, advise, riverStamp, library, party, report, landing, hall };
 })();
 
 ;
