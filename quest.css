@@ -12762,9 +12762,6 @@ dialog.hkDialog.hkWide {
   .hkCorner .hkCornerHint {font-size:12px;padding:6px 8px;}
 }
 
-.hkView.hkCorner.hkClose .hkGo:not([hidden]) { display:flex; }
-.hkView.hkCorner.hkClose .hkCornerHint, .hkView .hkGo[hidden] { display:none; }
-
 /* Fish Square. Keep all five chapters visible alongside the notebook. */
 .aqLaunch,
 .cover .aqPortable {
@@ -15765,9 +15762,8 @@ dialog.pocketTV .pocketMore {
     padding-inline: 9px;
     border-radius: 11px;
   }
-  .walkView.firstTrip.indoors .markerLayer .landmark:not([hidden]) {
-    min-height: 34px;
-    padding: 4px 6px;
+  .walkView.firstTrip.indoors .markerLayer .landmark:not(.nextPin) {
+    display: none;
   }
   .walkView.pocketTrip:not(.assembled) .spoken {
     width: max-content;
@@ -16495,19 +16491,6 @@ dialog.notebookDialog .sheet {
     display: none;
   }
 }
-
-.walkView:not(.hkView) .walkHint .guideTurn {
-  border-radius: 14px;
-  border: 2px solid var(--ink);
-  min-height: 40px;
-}
-.walkView:not(.hkView) .walkHint .guideTurn::after { content:none; }
-.walkView[data-area="home"] .markerLayer .landmark {
-  background: #143352eb;
-  color: white;
-  border: 2px solid #fff9;
-}
-.walkView[data-area="home"] .markerLayer .landmark:hover { background: #176082; }
 
 /* Stage selection stays separate from starting the two-part evacuation. */
 .pocketTitle .tools .worldShortcut {
@@ -17966,38 +17949,6 @@ dialog.stageDialog {
   50% {
     transform: scale(1.09);
   }
-}
-
-/* Keep the back row of the room available to touch above the TV. */
-@media (orientation: landscape) and (max-height: 510px) {
-  .walkView.pocketTrip.firstTrip[data-area="home"] .expedition {
-    padding: 5px 16px 5px 8px;
-    min-height: 0;
-  }
-  .walkView.pocketTrip.firstTrip[data-area="home"] .expedition h1 {
-    font-size: 14px;
-    gap: 3px;
-  }
-  .walkView.pocketTrip.firstTrip[data-area="home"] .expedition .tripSteps,
-  .walkView.pocketTrip.firstTrip[data-area="home"] .expedition:has(.tripKit:not([hidden])) #count {
-    display: none;
-  }
-  .walkView.pocketTrip.firstTrip[data-area="home"] .tripKit > span {
-    width: 18px;
-    height: 18px;
-  }
-  .walkView.pocketTrip.firstTrip[data-area="home"] .tripKit .tile {
-    width: 16px;
-    height: 16px;
-  }
-}
-
-@media (orientation:landscape) and (max-width:620px) {
-  .walkView.pocketTrip.firstTrip[data-area="home"] .expedition h1 {
-    flex-wrap: wrap;
-    max-width: 135px;
-  }
-  .walkView.pocketTrip.firstTrip[data-area="home"] .tripKit { margin-left: 0; }
 }
 
 /* Situation cards: reuse the actions and voices of the original scenes. */
