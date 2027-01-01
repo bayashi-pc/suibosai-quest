@@ -9173,6 +9173,8 @@ function makeAtlas(root, exterior, wet) {
     street: "街全体",
     school: "体育館",
     campus: "校舎",
+    pack: "持ち出し袋",
+    lab: "雨の実験室",
     house: "夜の自宅",
   };
   function update({ area, town, player, detail, city, navigation, route, previous = false }) {
@@ -9201,18 +9203,18 @@ function makeAtlas(root, exterior, wet) {
     if (key !== cache) {
       key = cache;
       tools.hidden = !detail;
-      streetButton.hidden = area === "studio" || area === "center" || nightMode || area === "street";
+      streetButton.hidden = practiceRoom.has(area) || area === "studio" || area === "center" || nightMode || area === "street";
       localButton.setAttribute("aria-pressed", String(!city));
       streetButton.setAttribute("aria-pressed", String(city));
       localButton.textContent = nightMode
         ? "自宅の階段"
-        : roomTitle[area] + (area === "street" ? "の地図" : "の中");
+        : area === "pack" ? "持ち物の棚" : roomTitle[area] + (area === "street" ? "の地図" : "の中");
       summary.textContent = street ? "街の地図" : nightMode ? "階段" : roomTitle[area];
       const parts = [],
         buttons = [];
       // Choose destinations only on the same walkable floor. Never direct
       // the player down to a river during a storm.
-      const atWork = !wet && ["street","campus","center","studio"].includes(area);
+      const atWork = !wet && ["street","campus","center","studio","pack","lab"].includes(area);
       const selectable = detail && !atWork && !city && !nightMode && !(street && wet);
       function rect(x, y, w, d, fill, stroke = "none", sw = 0, r = 0) {
         parts.push(
@@ -9285,7 +9287,12 @@ function makeAtlas(root, exterior, wet) {
       } else {
         rect(0, 0, site.W * 2, site.D * 2, "#f8d8a7", "#fff8e2", 7, 5);
         for (let y = -site.D + 0.5; y < site.D; y += 0.5) rect(0, y, site.W * 2, 0.017, "#e8bd8a");
-        if (area === "school") {
+        if (area === "pack") {
+          rect(0, 0, 2.34, 12.36, "#7cbeba");
+        } else if (area === "lab") {
+          rect(0, 0, site.W * 2, site.D * 2, "#cae6f1");
+          rect(0, -1.94, 6.69, 0.12, "#288f9c");
+        } else if (area === "school") {
           for (const x of [-5.58, -3.41, 3.41, 5.58])
             for (const y of [-3.49, 0.12, 3.65]) {
               rect(x, y, 1.95, 3.11, x === 3.41 && y === 0.12 ? "#1ab88f" : "#4692c8", "#fff7da", 2, 3);
@@ -9343,6 +9350,13 @@ function makeAtlas(root, exterior, wet) {
             4,
           );
         }
+        if (area === "lab") {
+          rect(0, 3.9, 7.6, 5.65, "#89c778");
+          rect(-1.26, 3.9, 1, 5.65, "#268ad8");
+          rect(2.06, 3.46, 1.15, 4.74, "#595e68");
+          rect(-1.26, 2.8, 2.16, .38, "#e04434");
+          textAt(240, v(4.11), "学習模型", 21);
+        }
         if (area === "home") rect(-3.51, -0.65, 2.54, 0.45, "#233e64");
       }
       parts.push(
@@ -9371,8 +9385,8 @@ function makeAtlas(root, exterior, wet) {
         if (detail) {
           const below = (m.key === "exit" && area === "school") || (m.key === "campus" && area === "studio");
           textAt(
-            Math.max(60, Math.min(420, x)),
-            below ? y + 45 : y - (selectable ? 40 : 26),
+            area === "pack" ? x + Math.sign(m.x)*90 : Math.max(60, Math.min(420, x)),
+            area === "pack" ? y + 6 : below ? y + 45 : y - (selectable ? 40 : 26),
             (isFound ? "✓ " : "") + m.name,
             17,
           );
@@ -9390,6 +9404,8 @@ function makeAtlas(root, exterior, wet) {
             ? "青い矢印が今いる建物だよ"
             : atWork
               ? area === "street" ? "青い矢印が現在地。看板と足あとを探そう" :
+                area === "pack" ? "左右の棚に注目。取った品にはチェックが付くよ" :
+                area === "lab" ? "手前は雨のスイッチ、模型の前は記録台だよ" :
                 area === "campus" ? "青い矢印が現在地。展示と床の札を見よう" :
                 "青い矢印が現在地。机と手がかりを探そう"
             : exterior.streetPath ? "黄色の線は次の目印まで。道は自分で選ぼう" : "黄色の道をたどって高台へ";
@@ -15368,7 +15384,7 @@ const pocketWalk = (() => {
     openSheet(
       "メニュー",
       `<div class="walkPocketOptions">
-      <p>${walking.workBook ? (walking.area === "campus" ? "床の札まで歩いて、展示の答えや家族の行動を決めよう。課題は好きな順に回れるよ。" : "地図と景色を見比べて、探しているものの前まで歩こう。道のタップやスティックで動けるよ。") : walking.area === "center" ? "気になる端末の前まで歩こう。床を押すか、左下のスティックで移動できるよ。調査が済んだ机にはチェックが付くよ。" : walking.area === "studio" ? "床を押すか、左下のスティックで歩こう。取材机の前の資料と、収録台のランプを見てみよう。音声テストから始めてもいいよ。" : walking.area==="house" ? "家の中を見回して、床や階段をタップしよう。スティックでも歩けるよ。踊り場では段の向きに注目してね。" : walking.manualRoute ? "今は自分で道を決めるところだよ。画面をなぞって見回そう。道をタップするか、左下のスティックで歩けるよ。分かれ道を抜けると案内が戻るよ。" : "黄色いボタンで目印まで歩こう。着いたら同じ場所のボタンで調べよう。自分で歩くときは左下のスティックを使い、見たい方向に画面をなぞろう。"}</p>
+      <p>${walking.practiceHelp || (walking.workBook ? (walking.area === "campus" ? "床の札まで歩いて、展示の答えや家族の行動を決めよう。課題は好きな順に回れるよ。" : "地図と景色を見比べて、探しているものの前まで歩こう。道のタップやスティックで動けるよ。") : walking.area === "center" ? "気になる端末の前まで歩こう。床を押すか、左下のスティックで移動できるよ。調査が済んだ机にはチェックが付くよ。" : walking.area === "studio" ? "床を押すか、左下のスティックで歩こう。取材机の前の資料と、収録台のランプを見てみよう。音声テストから始めてもいいよ。" : walking.area==="house" ? "家の中を見回して、床や階段をタップしよう。スティックでも歩けるよ。踊り場では段の向きに注目してね。" : walking.manualRoute ? "今は自分で道を決めるところだよ。画面をなぞって見回そう。道をタップするか、左下のスティックで歩けるよ。分かれ道を抜けると案内が戻るよ。" : "黄色いボタンで目印まで歩こう。着いたら同じ場所のボタンで調べよう。自分で歩くときは左下のスティックを使い、見たい方向に画面をなぞろう。")}</p>
       ${primary("close", "つづける", "play")}
       <div class="pocketTools">${actions("taskList", walking.workBook || (walking.area === "studio" ? "制作ノート" : walking.area === "center" ? "調査ノート" : drill ? "目標を確認" : "行き先を選ぶ"))}${actions("history", "会話を聞く")}</div>
       ${walking.area === "home" ? actions("watchTV", "防災テレビを見る") : ""}
@@ -15378,7 +15394,7 @@ const pocketWalk = (() => {
        ${actions("walkHelp", "遊び方をくわしく見る")}
       </details>
       ${actions("pauseWalk", walking.wet ? "記録してタイトルへ" : "記録して手帳を開く")}
-      ${drill ? "" : actions("endWalk", walking.wet ? "地図版に切り替える" : "タイトルに戻る")}
+      ${drill ? "" : actions("endWalk", walking.returnArea ? "下見に戻る" : walking.wet ? "地図版に切り替える" : "タイトルに戻る")}
     </div>`,
       false,
     );
@@ -15509,12 +15525,12 @@ function walkHelp() {
   openSheet(
     "3Dの歩き方",
     `
-    <p>${walking.camp ? campSteps[g.step].info : walking.relay ? relaySteps[g.step].info : walking.station ? stationSteps[g.step].info : walking.area === "studio" ? "床の札と収録台のランプを見て、できそうな仕事を探そう。取材では資料の前まで歩き、日付や場所を確認。音声テストはいつでもできるよ。左上の制作ノートで番組を変えられるよ。" : walking.area === "center" ? "東京都水防災総合情報システムの見方を学ぶ、架空の展示室だよ。気になった端末から自由に調べよう。４つ調べると奥の模型の前に２枚の記録が届くよ。雨量と水位を見比べて、報告する記録の前へ歩こう。" : walking.area === "campus" ? "好きな展示から始めよう。廊下の雨量計、理科室の模型、５年１組の机を見て、答えだと思う札まで歩こう。解いた場所では実験や復習ができるよ。理科室の赤い線は放送部への道だよ。" : walking.area === "house" ? "窓の外、足元、壁の水の高さの印を見て、家族が避難できる場所を探そう。床や階段をタップするか、スティックや矢印キーで歩けるよ。" : walking.area === "home" ? (walking.wet ? "家の中を歩いて、スマホ・飲み水・薬を集めよう。テレビでグラフと河川カメラを確認できるよ。玄関で避難経路を確認して出発しよう。" : "赤い持ち出し袋で家族の荷造りを練習しよう。玄関の輪から外に出られるよ。") : walking.area === "school" ? (walking.wet ? "先生の前で受付を済ませて、緑のマットＢ－２へ移動しよう。" : "避難所を下見しよう。南西の防災教室から校舎へ、南の出入口から街へ行けるよ。") : walking.wet ? "避難訓練中だよ。黄色の目印をたどり、川から離れた坂道を上って学校へ向かおう。" : "晴れた日のまちで４つの発見をしよう。地図を見ながら、自宅・橋・雨量計・学校のまわりで、手がかりと同じものの前まで歩こう。左上の手帳で発見したものを見返せるよ。"}</p>
+    <p>${walking.practiceHelp || (walking.camp ? campSteps[g.step].info : walking.relay ? relaySteps[g.step].info : walking.station ? stationSteps[g.step].info : walking.area === "studio" ? "床の札と収録台のランプを見て、できそうな仕事を探そう。取材では資料の前まで歩き、日付や場所を確認。音声テストはいつでもできるよ。左上の制作ノートで番組を変えられるよ。" : walking.area === "center" ? "東京都水防災総合情報システムの見方を学ぶ、架空の展示室だよ。気になった端末から自由に調べよう。４つ調べると奥の模型の前に２枚の記録が届くよ。雨量と水位を見比べて、報告する記録の前へ歩こう。" : walking.area === "campus" ? "好きな展示から始めよう。廊下の雨量計、理科室の模型、５年１組の机を見て、答えだと思う札まで歩こう。解いた場所では実験や復習ができるよ。理科室の赤い線は放送部への道だよ。" : walking.area === "house" ? "窓の外、足元、壁の水の高さの印を見て、家族が避難できる場所を探そう。床や階段をタップするか、スティックや矢印キーで歩けるよ。" : walking.area === "home" ? (walking.wet ? "家の中を歩いて、スマホ・飲み水・薬を集めよう。テレビでグラフと河川カメラを確認できるよ。玄関で避難経路を確認して出発しよう。" : "赤い持ち出し袋で家族の荷造りを練習しよう。玄関の輪から外に出られるよ。") : walking.area === "school" ? (walking.wet ? "先生の前で受付を済ませて、緑のマットＢ－２へ移動しよう。" : "避難所を下見しよう。南西の防災教室から校舎へ、南の出入口から街へ行けるよ。") : walking.wet ? "避難訓練中だよ。黄色の目印をたどり、川から離れた坂道を上って学校へ向かおう。" : "晴れた日のまちで４つの発見をしよう。地図を見ながら、自宅・橋・雨量計・学校のまわりで、手がかりと同じものの前まで歩こう。左上の手帳で発見したものを見返せるよ。")}</p>
     <div class="pauseOptions">${secondary("history", "会話を読む　L")}${secondary("pauseWalk", "記録してタイトルへ")}</div><small class="resumeNote">${notebook.persistent ? "このブラウザの「防災手帳」から再開できるよ。" : "この画面を閉じるまでは手帳から再開できるよ。"}</small>
     ${secondary("tokyoExplore", "東京の観測所を調べる")}
     ${secondary("takePhoto", "今の景色を撮影　P")}
     <h3>${tile("walk", 28)}${walking.manualRoute ? "自分で道を探す" : "ワンタッチで歩く"}</h3>
-    ${walking.area === "house" ? "<p>階段は通りたい側を押してみよう。踊り場では横にも歩けるよ。視点を戻すには「正面を見る」か R キー。向きを変えても足は動かないよ。</p>" : !walking.wet && ["street","campus"].includes(walking.area) ? "<p>床や道を押すと、その方向へ歩くよ。スティックか矢印キーでも動けるよ。道をふさぐものがあったら横を回ろう。</p>" : ["studio","center"].includes(walking.area) ? "<p>床を押すとその方向へ歩くよ。スティックと矢印キーも使えるよ。机の前では下のボタンかスペースキーで調べよう。</p>" : walking.manualRoute ? "<p>景色を見て、歩きたい道をタップしよう。スティックや矢印キーでも歩けるよ。通れないときは、その場で向きを変えよう。分かれ道を抜けると案内が戻るよ。</p>" : `<p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。${walking?.area === "street" && g?.crossing ? "分かれ道や校門では案内が止まるよ。スティックや矢印キーで進むか、歩きたい道を直接押そう。正面を見るには R キーだよ。" : ""}</p>`}
+    ${walking.area === "house" ? "<p>階段は通りたい側を押してみよう。踊り場では横にも歩けるよ。視点を戻すには「正面を見る」か R キー。向きを変えても足は動かないよ。</p>" : !walking.wet && ["street","campus","pack","lab"].includes(walking.area) ? "<p>床や道を押すと、その方向へ歩くよ。スティックか矢印キーでも動けるよ。道をふさぐものがあったら横を回ろう。</p>" : ["studio","center"].includes(walking.area) ? "<p>床を押すとその方向へ歩くよ。スティックと矢印キーも使えるよ。机の前では下のボタンかスペースキーで調べよう。</p>" : walking.manualRoute ? "<p>景色を見て、歩きたい道をタップしよう。スティックや矢印キーでも歩けるよ。通れないときは、その場で向きを変えよう。分かれ道を抜けると案内が戻るよ。</p>" : `<p>景色の中にある黄色い目印を直接押すと、そこまで歩くよ。テレビの映像もタップで開けるよ。黄色いボタンを押すと、次の目印までミナトが歩くよ。キーボードなら G キー。「止まる」を押すか、自分で動かすと途中で止まるよ。行き先や行動は自分で決めよう。${walking?.area === "street" && g?.crossing ? "分かれ道や校門では案内が止まるよ。スティックや矢印キーで進むか、歩きたい道を直接押そう。正面を見るには R キーだよ。" : ""}</p>`}
     <details class="helpFold"><summary>キーボード・スマホ・地図の操作</summary>
     <h3>${tile("walk", 28)}パソコン</h3>
     <p>自宅で「ハルにお願い」を押すか、H キーでハルにお手伝いを頼めるよ。WASD または矢印キーで移動。ドラッグや Q・E で見回せるよ。Shift を押しながら移動すると早歩き。V で視点、M で地図、スペースで調べるよ。</p>
@@ -15569,6 +15585,8 @@ function startWalk(wet = false, point = null) {
     powerPreference: "high-performance",
   });
   if (!gl || typeof THREE === "undefined") {
+    if (point?.area === "pack") return openPacking();
+    if (point?.area === "lab") return openRainLab();
     return openSheet(
       "3D表示が使えません",
       `<p>この端末では３Ｄ表示を開始できませんでした。アプリの中で開いているときは、SafariやChromeでも試せます。地図版でも川の映像や避難の判断を体験できます。</p>${point?.area === "studio" ? primary("bcFlat", "机で番組づくりを続ける", "book") : point?.area === "center" ? primary("tokyoCourse", "調査ノートで続ける", "map") : primary("flatMode", "地図版で遊ぶ", "map")}${secondary("close", "戻る")}`,
@@ -15623,7 +15641,8 @@ function startWalk(wet = false, point = null) {
   dialogueHistory.length = 0;
   walking = explore(root, canvas, gl, wet, point);
   if (wet && g.roadPractice) return walking.depart();
-  if (point?.area === "studio") introCue(root, "bcIntro");
+  if (walking.practiceHelp) walking.greet();
+  else if (point?.area === "studio") introCue(root, "bcIntro");
   else if (point?.area === "center") introCue(root, "tkStart");
   else if (point?.campus) introCue(root, "classWelcome");
   else if (point) introCue(root, "resumeGame");
@@ -15715,7 +15734,7 @@ function explore(root, canvas, gl, wet, point = null) {
     Object.assign(light.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13 });
     light.position.set(12, 36, 9);
   }
-  const terrain = buildTown(T, scene, wet, second, upstairs || excursion);
+  const terrain = buildTown(T, scene, wet, second, upstairs || excursion || practiceRoom.has(point?.area));
   const exterior = camp ? buildValley(T, scene, terrain) : station ? buildPlaza(T, scene, terrain) : terrain;
   const streets = new T.Group(),
     rooms = {};
@@ -16460,8 +16479,11 @@ function explore(root, canvas, gl, wet, point = null) {
     avatar.position.set(p.x * mirror, p.h, -p.y);
     avatar.rotation.y = Math.PI - bearing * mirror;
     const searching = area === "home" && scout?.advance(dt, town, walkGoal, clock);
-    if (!searching) followDog(dt);
-    const motion = searching || { stride, phase };
+    // Haru waits by the entrance, clear of the labels and switches.
+    const practice = practiceRoom.has(area);
+    if (practice) Object.assign(dog, { x: 0, y: -6.03, direction: Math.atan2(p.x,p.y+6.03) });
+    else if (!searching) followDog(dt);
+    const motion = searching || { stride: practice ? 0 : stride, phase };
     dog.h += (town.floor(dog.x, dog.y) - dog.h) * (1 - Math.exp(-dt * 19));
     pup.position.set(dog.x * mirror, dog.h + motion.stride * 0.058 * Math.abs(Math.sin(motion.phase * 1.21)), -dog.y);
     pup.rotation.y = Math.PI - dog.direction * mirror;
@@ -16524,6 +16546,25 @@ function explore(root, canvas, gl, wet, point = null) {
       eye.lookAt(cx,center.z+.83,-cy0);
       eye.updateMatrixWorld();
       sky.position.copy(eye.position);
+      avatar.visible=pup.visible=true;
+      firstFrame=false;
+      return;
+    }
+    if (!fp && practiceRoom.has(area)) {
+      // Keep both banks of shelves and both cloud controls in view as
+      // the player crosses the aisle. Turning still follows the user's drag.
+      const portrait = clampValue((.8-eye.aspect)/.34,0,1);
+      const lab = area === "lab";
+      center.x *= lab ? .04 : .06;
+      center.y = lab ? -2.58 + (center.y+2.7)*.12 : center.y*.77-.49;
+      const back = lab ? 8.75+portrait*.58 : 5.64+portrait*1.68;
+      const narrow = clampValue((.49-eye.aspect)*2.4,0,.32);
+      const high = (lab ? 9.65+portrait*.92 : 9.25+portrait*2.06)*(1+narrow)+(p.pitch-.18)*3.5;
+      const x=center.x-sy*back, y=center.y-cy*back;
+      town.cut(x,y,p);
+      eye.position.set(x,high,-y);
+      eye.lookAt(center.x+sy*.86,.87,-center.y-cy*.86);
+      eye.updateMatrixWorld();
       avatar.visible=pup.visible=true;
       firstFrame=false;
       return;
@@ -16595,7 +16636,7 @@ function explore(root, canvas, gl, wet, point = null) {
     atlas.update({ area, town, player: p, detail: mapLarge, city: wholeTown, navigation, route: guidePath });
   }
   function selectMap(full) {
-    if (!mapLarge || upstairs || area === "studio" || area === "center" || area === "street") return;
+    if (!mapLarge || upstairs || practiceRoom.has(area) || area === "studio" || area === "center" || area === "street") return;
     wholeTown = full;
     drawRadar();
   }
@@ -16733,8 +16774,11 @@ function explore(root, canvas, gl, wet, point = null) {
   const bag = ["water", "meds", "phone"];
   const packed = () => g.ready || bag.every((key) => g.kit.includes(key));
   const urgent = () => !second && g.turn >= 2;
+  let returnPoint = null;
   function connectWork() {
-    if (area === "center" || area === "studio")
+    if (practiceRoom.has(area))
+      work = routeInput = town.work ??= practiceRoom.activity(T, town, exterior, root, p, area);
+    else if (area === "center" || area === "studio")
       work = routeInput = town.work ??= roomWork.create(T, town, exterior, root, p, area);
     else if (!wet && (area === "street" || area === "campus"))
       work = routeInput = town.work ??= fieldTrip.create(T, town, exterior, root, p, area, streets, enter, refreshRoom);
@@ -16757,6 +16801,10 @@ function explore(root, canvas, gl, wet, point = null) {
     work = null;
     routeInput = field || decisions;
     const previous = area;
+    if (practiceRoom.has(next) && !practiceRoom.has(previous) && walking) {
+      returnPoint = { area: previous, ...p };
+      notebook.save();
+    }
     if (previous === "street" && (next === "school" || next === "library") && trip)
       g.journey = trip.finish(p) || g.journey;
     if (next === "street") trip?.reset();
@@ -16787,7 +16835,8 @@ function explore(root, canvas, gl, wet, point = null) {
       navigation = town.update(p);
     } else if (inside) {
       town = rooms[area] ??=
-        area === "studio"
+        practiceRoom.has(area) ? practiceRoom.build(T, scene, exterior, area)
+        : area === "studio"
           ? buildStudio(T, scene, exterior)
           : area === "center"
             ? buildCenter(T, scene, exterior)
@@ -16816,6 +16865,13 @@ function explore(root, canvas, gl, wet, point = null) {
       });
       p.h = town.floor(p.x, p.y);
     }
+    if (returnPoint && returnPoint.area === area) {
+      Object.assign(p, returnPoint);
+      returnPoint = null;
+    }
+    if (practiceRoom.has(area) && returnPoint) {
+      $(".exitWalk").setAttribute("aria-label","下見に戻る");
+    } else if (!wet) $(".exitWalk").setAttribute("aria-label","タイトルに戻る");
     if (area === "home" && !television) television = installTelevision(T, town, renderer, !wet);
     targets = town.targets;
     connectWork();
@@ -16841,7 +16897,8 @@ function explore(root, canvas, gl, wet, point = null) {
       stationNext(g.step, false);
       say(g.step === 2 ? "staInside" : "staStep");
     } else if (!upstairs) refreshRoom();
-    if (!relay && area === "school") say(wet ? "gym" : "insideSchool classAtGym");
+    if (work?.greet && walking) work.greet();
+    else if (!relay && area === "school") say(wet ? "gym" : "insideSchool classAtGym");
     else if (area === "studio" && previous === "campus") say("bcIntro");
     else if (area === "campus") {
       say(backFromStudio ? "bcHall" : "classWelcome");
@@ -17115,7 +17172,7 @@ function explore(root, canvas, gl, wet, point = null) {
     if (!wet) {
       if (m.key === "campus") return enter("campus");
       if (m.key === "tv") return openRiverTV();
-      if (m.key === "rucksack") return openPacking();
+      if (m.key === "rucksack") return enter("pack");
       if (m.key === "exit") return enter("street");
       const advice = {
         water: "家族の分の水を日頃から用意しておこう。",
@@ -17337,7 +17394,7 @@ function explore(root, canvas, gl, wet, point = null) {
       fit();
       renderer.render(scene, eye);
     }
-    const place = camp
+    const place = area === "pack" ? "家族の持ち出し袋" : area === "lab" ? "雨の実験室" : camp
       ? g.step >= 3
         ? "みどりの丘"
         : "こもれび河原"
@@ -17363,7 +17420,8 @@ function explore(root, canvas, gl, wet, point = null) {
     photoBooth(source, place, celebrating);
   }
   function checkpoint() {
-    if (celebrating || (!wet && complete() && area !== "studio" && area !== "center" && area !== "campus"))
+    if (work?.finished) return null;
+    if (celebrating || (!wet && !practiceRoom.has(area) && complete() && area !== "studio" && area !== "center" && area !== "campus"))
       return null;
     return {
       area,
@@ -17372,6 +17430,7 @@ function explore(root, canvas, gl, wet, point = null) {
       yaw: p.yaw,
       pitch: p.pitch,
       fp,
+      ...work?.snapshot?.(),
       turning: !!navigation?.returning,
       active: targets.indexOf(picked),
       stamps: wet ? [] : exterior.targets.map((m) => !!m.found),
@@ -17497,6 +17556,9 @@ function explore(root, canvas, gl, wet, point = null) {
       refreshRoom();
       drawRadar();
     },
+    get practiceHelp() { return work?.help; },
+    get returnArea() { return returnPoint?.area; },
+    greet() { work?.greet?.(); },
     get workBook() { return work?.book; },
     get manualRoute() {
       return !!work || (!!routeInput?.choosing && (upstairs || area === "street"));
@@ -17571,7 +17633,10 @@ function walkCommand(key) {
   else if (key === "register") walking.register();
   else if (key === "completeWalk") leaveWalk(true);
   else if (key === "perspective") walking.setFP();
-  else if (key === "endWalk") leaveWalk();
+  else if (key === "endWalk" && walking.returnArea) {
+    notebook.save();
+    walking.enter(walking.returnArea);
+  } else if (key === "endWalk") leaveWalk();
   else if (key === "walkHelp") {
     walking.pause();
     walkHelp();
@@ -17726,7 +17791,7 @@ const album = (() => {
     layer.classList.add("albumDialog");
     layer.scrollTop = 0;
     layer.querySelector("#albumGo")?.addEventListener("click", () => {
-      if (cmd === "packKit") return openPacking();
+      if (cmd === "packKit") return notebook.visitPractice("pack");
       dismiss();
       if (cmd === "story") return initStage(1, true);
       if (cmd === "explore") return startWalk(false);
@@ -23004,6 +23069,8 @@ const notebook = (() => {
     studio: ["みずぼうさい放送部", "camera"],
     center: ["水防情報センター", "map"],
     sun: ["街の下見", "walk"],
+    pack: ["持ち出し袋", "bag"],
+    lab: ["雨の実験室", "rain"],
     relay: ["避難所の伝言", "book"],
   };
   const seals = [
@@ -23147,6 +23214,8 @@ const notebook = (() => {
       relay: ["school"],
       studio: ["studio"],
       center: ["center"],
+      pack: ["pack"],
+      lab: ["lab"],
       sun: ["street", "home", "school", "campus"],
     };
     if (!areas[slot].includes(s.area)) return null;
@@ -23164,6 +23233,14 @@ const notebook = (() => {
       trace: trace(s.trace),
     };
     c.stamps = [0, 1, 2, 3].map((i) => c.stamps.includes(i));
+    if (slot === "pack" || slot === "lab") {
+      c.done = [0, 1, 2].filter(i => Array.isArray(s.done) && s.done.includes(i));
+      if (slot === "pack") c.picked = Object.keys(packModels).filter(id => Array.isArray(s.picked) && s.picked.includes(id));
+      else {
+        c.clouds = int(s.clouds, 0, 3);
+        c.readings = int(s.readings, 0, 3);
+      }
+    }
     if (slot === "night" && [0, 1].includes(s.nightPath?.side)) {
       c.nightPath = { side: s.nightPath.side, door: !!s.nightPath.door, basket: !!s.nightPath.basket };
     }
@@ -23271,6 +23348,7 @@ const notebook = (() => {
     if (changed) store();
   }
   function mode() {
+    if (walking.area === "pack" || walking.area === "lab") return walking.area;
     if (walking.area === "studio") return "studio";
     return walking.area === "center"
       ? "center"
@@ -23369,7 +23447,7 @@ const notebook = (() => {
     if (!s) return;
     dismiss();
     if (slot === "studio" && data.saved.sun?.time > s.time) s.stamps = data.saved.sun.stamps.slice();
-    if (slot === "studio" || slot === "center" || slot === "sun") return startWalk(false, s);
+    if (slot === "studio" || slot === "center" || slot === "sun" || slot === "pack" || slot === "lab") return startWalk(false, s);
     if (slot === "relay") return startRelay(s);
     if (slot === "camp") return startCamp(s);
     if (slot === "station") return startStation(s);
@@ -23418,6 +23496,8 @@ const notebook = (() => {
       studio: "放送スタジオ",
       center: "水防情報センター",
       campus: "防災教室",
+      pack: "家族の荷造り",
+      lab: "模型の観測",
       library: "図書館",
       house: s.turning ? "上の階" : "階段のある家",
     }[s.area];
@@ -23500,6 +23580,7 @@ const notebook = (() => {
     ${tokyoDesk.card()}
     ${bcNews.bookLink()}
     <div class="activityShelf">${packCard()}${rainLabCard()}${workshopCard()}${classCard()}${relayCard()}</div>
+    <details class="sideTrips"><summary>机で復習する</summary><div>${secondary("packDesk","持ち物カードで荷造り")}${secondary("labDesk","雨の模型を回して見る")}</div></details>
     </section>
     <section class="notebookSide" data-book-page="seals" hidden>
     <div class="bookHead">${tile("trophy", 37)}<b>あつめたバッジ　${data.earned.length} / ${seals.length}</b></div>
@@ -23720,6 +23801,13 @@ const notebook = (() => {
         center: true,
       });
     },
+    practiceState(area) { return clean(area, data.saved[area]); },
+    visitPractice(area) {
+      if (walking) return walking.enter(area);
+      if (data.saved[area]) return resume(area);
+      dismiss();
+      startWalk(false, { area, x: 0, y: -4.75, yaw: 0, pitch: 0.18, stamps: [], active: -1 });
+    },
     visitSchool() {
       const old = data.saved.sun;
       dismiss();
@@ -23825,6 +23913,58 @@ function buildLabModel(canvas, model) {
   const sun = new T.DirectionalLight(0xfff0d2, 2.17);
   sun.position.set(-13, 29, 14);
   scene.add(sun);
+  const simulate = labDiorama(T, scene, kit);
+  let width = 0,
+    height = 0;
+  const pin = new T.Vector3();
+  function place(el, x, y, z) {
+    pin.set(x, z, -y).project(eye);
+    el.style.left = 100 * (0.5 + pin.x * 0.5) + "%";
+    el.style.top = 100 * (0.5 - pin.y * 0.5) + "%";
+  }
+  function draw(state, which, angle, time) {
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (!w || !h) return;
+    if (w !== width || h !== height) {
+      width = w;
+      height = h;
+      renderer.setPixelRatio(Math.min(1.75, devicePixelRatio || 1));
+      renderer.setSize(w, h, false);
+    }
+    const aspect = w / h,
+      depth = Math.max(26.8, 33.1 / aspect);
+    eye.left = -depth * aspect * 0.5;
+    eye.right = -eye.left;
+    eye.top = depth * 0.5;
+    eye.bottom = -eye.top;
+    eye.position.set(Math.sin(angle) * 33, 23.6, Math.cos(angle) * 33);
+    eye.lookAt(0, 2.83, 0);
+    eye.updateProjectionMatrix();
+    eye.updateMatrixWorld();
+    simulate(state, which, time);
+    renderer.render(scene, eye);
+    place(model.querySelector(".riverPin"), -4, -6.19, 0.26);
+    place(model.querySelector(".roadPin"), 6.5, -5.49, 0.229);
+  }
+  return {
+    draw,
+    release() {
+      const all = new Set();
+      scene.traverse((o) => {
+        if (o.geometry) all.add(o.geometry);
+        if (o.material) all.add(o.material);
+      });
+      all.forEach((x) => x.dispose());
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
+  };
+}
+
+// Both the rotatable experiment and the walkable lab use the same river,
+// storage pocket and rain. A room supplies its own parent, camera and renderer.
+function labDiorama(T, scene, kit) {
   const boxes = [],
     b = (...data) => boxes.push(data);
   const rand = seed(78362),
@@ -23971,7 +24111,7 @@ function buildLabModel(canvas, model) {
         b(x + 1.165, y + i * 0.595, 0.381 + j * 1.11, 0.093, 0.456, 0.576, "5994a8");
       }
   }
-  kit.batch(boxes);
+  kit.batch(boxes, scene);
   const water = [];
   for (let j = 0; j < 18; j++) {
     const mat = new T.MeshLambertMaterial({ color: 0x28acda });
@@ -24029,34 +24169,7 @@ function buildLabModel(canvas, model) {
   }
   const riverColor = new T.Color(0x219fd4),
     silt = new T.Color(0xb16a39);
-  let width = 0,
-    height = 0;
-  const pin = new T.Vector3();
-  function place(el, x, y, z) {
-    pin.set(x, z, -y).project(eye);
-    el.style.left = 100 * (0.5 + pin.x * 0.5) + "%";
-    el.style.top = 100 * (0.5 - pin.y * 0.5) + "%";
-  }
-  function draw(state, which, angle, time) {
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight;
-    if (!w || !h) return;
-    if (w !== width || h !== height) {
-      width = w;
-      height = h;
-      renderer.setPixelRatio(Math.min(1.75, devicePixelRatio || 1));
-      renderer.setSize(w, h, false);
-    }
-    const aspect = w / h,
-      depth = Math.max(26.8, 33.1 / aspect);
-    eye.left = -depth * aspect * 0.5;
-    eye.right = -eye.left;
-    eye.top = depth * 0.5;
-    eye.bottom = -eye.top;
-    eye.position.set(Math.sin(angle) * 33, 23.6, Math.cos(angle) * 33);
-    eye.lookAt(0, 2.83, 0);
-    eye.updateProjectionMatrix();
-    eye.updateMatrixWorld();
+  return function simulate(state, which, time) {
     for (let i = 0; i < 18; i++) {
       const { m, foam, y } = water[i],
         amt = state.channels[i];
@@ -24084,22 +24197,6 @@ function buildLabModel(canvas, model) {
       }
       attr.needsUpdate = true;
     }
-    renderer.render(scene, eye);
-    place(model.querySelector(".riverPin"), -4, -6.19, 0.26);
-    place(model.querySelector(".roadPin"), 6.5, -5.49, 0.229);
-  }
-  return {
-    draw,
-    release() {
-      const all = new Set();
-      scene.traverse((o) => {
-        if (o.geometry) all.add(o.geometry);
-        if (o.material) all.add(o.material);
-      });
-      all.forEach((x) => x.dispose());
-      renderer.dispose();
-      renderer.forceContextLoss();
-    },
   };
 }
 
@@ -24140,7 +24237,7 @@ const labTasks = [
 ];
 
 function rainLabCard() {
-  return `<button class="labCard" data-act="rainLab">${tile("rain", 36)}<span><b>雨の実験室</b><small>山と駅前に雨を降らせてみよう</small></span><em>${notebook.experiments().length} / 3</em>${icon("next", 17)}</button>`;
+  return `<button class="labCard" data-act="rainLab">${tile("rain", 36)}<span><b>雨の実験室</b><small>雨を切り替えて模型を調べよう</small></span><em>${notebook.experiments().length} / 3</em>${icon("next", 17)}</button>`;
 }
 let labScreen = null;
 function openRainLab() {
@@ -24485,7 +24582,7 @@ const kitNames = {
 };
 function packCard() {
   const n = notebook.prepared().length;
-  return `<button class="labCard kitCard" data-act="packKit">${tile("bag", 36)}<span><b>持ち出し袋</b><small>家族のお願いを聞いて荷造り</small></span><em>${n} / 3</em>${icon("next", 17)}</button>
+  return `<button class="labCard kitCard" data-act="packKit">${tile("bag", 36)}<span><b>持ち出し袋</b><small>棚を探して家族の荷造り</small></span><em>${n} / 3</em>${icon("next", 17)}</button>
  ${n === 3 ? `<button class="jacketLink" data-act="tryCoats"><i style="background:#${raincoats[notebook.outfit][1]}"></i>レインコートを着替える ${icon("next", 17)}</button>` : ""}`;
 }
 
@@ -24500,7 +24597,7 @@ function openPacking(dress = false) {
   const toy = (id, n = 144) =>
     `<canvas data-model="${id}" width="${n}" height="${n}" aria-hidden="true"></canvas>`;
   const returnTo = fromBook ? "backBook" : "close";
-  const label = fromBook ? "手帳に戻る" : walking ? "下見に戻る" : "タイトルへ";
+  const label = fromBook ? "手帳に戻る" : walking?.area === "pack" ? "荷造りの部屋に戻る" : walking ? "下見に戻る" : "タイトルへ";
   openSheet("持ち出し袋", `<div class="packing"></div>`, kitTasks[index].cue);
   layer.classList.add("packDialog");
   const shell = layer.querySelector(".packing");
@@ -25392,6 +25489,12 @@ function workFloor(T, town, group, p, notice, outdoors = false) {
     blocked = 0;
     marker.visible = false;
   }
+  function aim(x, y) {
+    dest = { x, y };
+    blocked = 0;
+    marker.position.set(x, outdoors ? town.floor(x, y) + 0.14 : 0.213, -y);
+    marker.visible = true;
+  }
   function walkTo({ origin: o, direction: d }) {
     cancel();
     if (d.y >= -0.025) return;
@@ -25417,8 +25520,7 @@ function workFloor(T, town, group, p, notice, outdoors = false) {
       const bound = (v, max) => Math.max(-max, Math.min(max, v));
       dest = { x: bound(o.x + t * d.x, town.W - 1), y: bound(-o.z - t * d.z, town.D - 1.3) };
     }
-    marker.position.set(dest.x, outdoors ? town.floor(dest.x, dest.y) + 0.14 : 0.213, -dest.y);
-    marker.visible = true;
+    aim(dest.x, dest.y);
   }
   function check(travel, dt) {
     if (!dest) return;
@@ -25436,6 +25538,7 @@ function workFloor(T, town, group, p, notice, outdoors = false) {
       return dest;
     },
     cancel,
+    aim,
     walkTo,
     check,
   };
@@ -26357,7 +26460,7 @@ const fieldTrip = (() => {
     function inspect(m) {
       if (m !== near()) return;
       if (m === home || m === school) return enter(m === home ? "home" : "school");
-      if (m === rain) return openRainLab();
+      if (m === rain) return enter("lab");
       if (m === bridge) return openRiverTV();
     }
     function list() {
@@ -26383,6 +26486,711 @@ const fieldTrip = (() => {
     };
   }
   return { create };
+})();
+
+;
+"use strict";
+
+// The cursor only chooses a physical destination. Contact is measured from
+// the player's feet, so pointing, sticks and keys all play by the same rules.
+const practiceRoom = (() => {
+  const has = (area) => area === "pack" || area === "lab";
+  const navy = "#173457",
+    green = "#067460",
+    blue = "#10598d";
+  function build(T, scene, kit, area) {
+    const pack = area === "pack",
+      W = pack ? 4.08 : 4.68,
+      D = 7.12;
+    const group = new T.Group(),
+      pieces = [],
+      obstacles = [],
+      walls = [];
+    scene.add(group);
+    const b = (...a) => pieces.push(a);
+    const trim = pack ? "985432" : "135579";
+    b(0, 0, -0.57, 2 * W + 0.22, 2 * D + 0.22, 0.55, trim);
+    for (let i = 0; i < 24; i++)
+      b(
+        0,
+        -D + ((i + 0.5) * D) / 12,
+        -0.029,
+        W * 2,
+        D / 12 - 0.004,
+        0.094,
+        (pack ? ["f6ce91", "edb47a", "eebf87"] : ["c9e1e9", "d9ebec", "dbf0f4"])[i % 3],
+      );
+    if (pack) {
+      b(0, 0, 0.067, 2.26, 12.86, 0.023, "09857e");
+      for (const s of [-1, 1]) {
+        b(1.02 * s, 0, 0.091, 0.045, 12.64, 0.008, "c2f6d9");
+        b(3.08 * s, 0, 0.067, 1.37, 11.95, 0.51, trim);
+      }
+      obstacles.push([-4.08, -2.39, -D, D], [2.39, 4.08, -D, D]);
+      b(0, 6.25, 0.07, 4.56, 1.27, 0.62, trim);
+      b(0, 6.25, 0.69, 4.61, 1.31, 0.085, "ffdfab");
+      obstacles.push([-2.32, 2.32, 5.57, D]);
+    } else {
+      b(0, 3.85, 0.067, 8.33, 6.25, 0.34, trim);
+      b(0, 3.85, 0.407, 8.37, 6.26, 0.075, "63dce8");
+      obstacles.push([-W, W, 0.7, D]);
+      for (const side of [-1, 1]) obstacles.push([side * 2.08 - 1.52, side * 2.08 + 1.52, 0.395, 0.73]);
+      for (const s of [-1, 1]) {
+        b(s * 2.12, -1.92, 0.068, 0.12, 2.8, 0.024, "4395ab");
+        for (const y of [-2.18, -1.72]) b(s * 2.12, y, 0.094, 0.24, 0.12, 0.02, "11738d");
+      }
+    }
+    // Window frames and a ring of daylight panels come away on the camera side.
+    for (let i = 0; i < 4; i++) {
+      const wall = new T.Group(),
+        rows = [],
+        span = i % 2 ? D : W;
+      const add = (...a) => rows.push(a);
+      wall.rotation.y = (i * Math.PI) / 2;
+      wall.position.set(i % 2 ? (i === 1 ? -W : W) : 0, 0, i % 2 ? 0 : i === 0 ? -D : D);
+      add(0, 0, 0, 2 * span, 0.22, 3.84, pack ? "fff1cd" : "b6e0e7");
+      add(0, -0.12, 0.08, 2 * span, 0.13, 0.86, trim);
+      add(0, -0.13, 0.94, 2 * span, 0.18, 0.1, pack ? "f4b464" : "61dcdc");
+      add(0, 0, 3.71, 2 * span + 0.14, 0.38, 0.18, trim);
+      for (let k = 0; k < (i % 2 ? 4 : 2); k++) {
+        const x = (i % 2 ? k - 1.5 : k - 0.5) * 3.37;
+        add(x, -0.14, 1.25, 2.95, 0.156, 2.14, trim);
+        add(x, -0.23, 1.33, 2.76, 0.05, 1.97, "8adaff");
+        for (let n = 0; n < 7; n++) {
+          add(
+            x + (n - 3) * 0.39,
+            -0.27,
+            1.33,
+            0.39,
+            0.048,
+            0.4 + 0.21 * Math.sin(n * 1.5 + k),
+            n % 2 ? "71bd68" : "58a68e",
+          );
+        }
+        add(x + 0.21, -0.28, 2.78, 0.98, 0.06, 0.19, "fffdfa");
+        add(x + 0.09, -0.28, 2.97, 0.46, 0.06, 0.1, "fffdfa");
+        add(x, -0.32, 1.28, 0.089, 0.132, 2.09, "fff8e6");
+        add(x, -0.32, 2.47, 2.86, 0.132, 0.07, "fff8e6");
+        add(x, -0.27, 1.21, 3.06, 0.43, 0.12, "fff8e6");
+      }
+      kit.batch(rows, wall, false);
+      group.add(wall);
+      walls.push(wall);
+    }
+    kit.batch(pieces, group);
+    return {
+      group,
+      targets: [],
+      obstacles,
+      items: {},
+      W,
+      D,
+      floor: () => 0.065,
+      height: () => 0,
+      obstructed: () => false,
+      animate() {},
+      canStand(x, y, r = 0.36) {
+        return (
+          Math.abs(x) < W - 0.28 - r &&
+          Math.abs(y) < D - 0.28 - r &&
+          !obstacles.some(([l, h, b, t]) => x + r > l && x - r < h && y + r > b && y - r < t)
+        );
+      },
+      cut(x, y) {
+        walls[0].visible = y < D - 0.4;
+        walls[1].visible = x > -W + 0.4;
+        walls[2].visible = y > -D + 0.4;
+        walls[3].visible = x < W - 0.4;
+      },
+    };
+  }
+  function activity(T, town, kit, root, p, area) {
+    const { group, targets } = town,
+      note = workNote(root);
+    const saved = notebook.practiceState(area);
+    const prior = area === "pack" ? notebook.prepared() : notebook.experiments();
+    const done = new Set(saved?.done ?? (prior.length === 3 ? [] : prior));
+    if (done.size === 3) done.clear();
+    let flash = "",
+      seconds = 0,
+      last = null,
+      idle = 0,
+      armed = false;
+    const notice = (text, duration = 1.15) => {
+      flash = text;
+      seconds = duration;
+    };
+    const cursor = workFloor(T, town, group, p, () =>
+      notice(area === "lab" ? "模型の手前が記録台だよ" : "通路から棚の品物を見てみよう"),
+    );
+    function sign(x, y, z, w, h, text, bg = navy, flat = true) {
+      const label = studioSign(T, group, x, y, z, w, h, studioLabel(text, bg), 0, 384);
+      if (flat) label.mesh.rotation.x = -Math.PI / 2;
+      return label;
+    }
+    function award(i) {
+      done.add(i);
+      if (area === "pack") notebook.prepare(i);
+      else notebook.experiment(i);
+      tone(done.size === 3 ? 990 : 838, 0.15);
+      if (done.size === 3) notebook.complete(area);
+    }
+    const update = () => {
+      const info = mission.status();
+      root.querySelector(".expedition h1").firstChild.textContent = info.title;
+      root.querySelector(".expedition small").textContent = info.room;
+      root.querySelector("#count").textContent = info.count;
+      if (walking && done.size < 3) notebook.save();
+    };
+    const options = { T, town, kit, group, p, targets, sign, done, saved, notice, award, update };
+    const mission = area === "pack" ? stockroom(options) : experiment(options);
+    function near() {
+      const msg = seconds > 0 ? flash : mission.cue();
+      if (note.textContent !== msg) note.textContent = msg;
+      return done.size === 3 ? mission.reward : null;
+    }
+    return {
+      book: mission.book,
+      help: mission.help,
+      greet: () => introCue(root, mission.voice()),
+      list: mission.list,
+      inspect: mission.inspect,
+      near,
+      sync() {
+        last = null;
+        armed = false;
+        seconds = 0;
+        idle = 0;
+        return mission.status();
+      },
+      get finished() {
+        return done.size === 3;
+      },
+      snapshot() {
+        return { done: [...done], ...mission.snapshot() };
+      },
+      choosing: true,
+      get target() {
+        return cursor.target;
+      },
+      cancel: cursor.cancel,
+      walkTo(ray) {
+        const mark = mission.hit(ray);
+        if (mark) {
+          armed = true;
+          last = null;
+          cursor.aim(mark.x, mark.y);
+        } else cursor.walkTo(ray);
+      },
+      check(d, dt) {
+        cursor.check(d, dt);
+        seconds -= dt;
+        mission.tick(dt);
+        if (done.size === 3) return;
+        if (d > 0.002) armed = true;
+        if (!armed) return;
+        const m = targets.find((v) => Math.abs(p.x - v.x) < v.dx && Math.abs(p.y - v.y) < v.dy);
+        if (!m || m !== last) last = null;
+        // Pass an item without taking it. A brief stop is the deliberate action.
+        idle = d < 0.002 && !cursor.target ? idle + dt : 0;
+        if (!m || m === last || idle < 0.075) return;
+        if (mission.visit(m) !== false) last = m;
+      },
+    };
+  }
+
+  // Three belongings that are useful at other times keep the last request
+  // a real search, even after the first six items have left the shelves.
+  const extras = {
+    train: [
+      "おもちゃの電車",
+      [
+        [0, 0, 1, 12, 5, 5, "1aa992"],
+        [0, 0, 6, 12, 5, 0.75, "fff8da"],
+        ...[-4, 0, 4].map((x) => [x, -2.53, 3.32, 3, 0.3, 2, "143856"]),
+        ...[-4, 4].map((x) => [x, -0.15, 0, 2.6, 5.2, 1.69, "3b3b49"]),
+      ],
+    ],
+    blocks: [
+      "積み木",
+      [
+        [-3, 0, 0, 5, 5, 5, "ff694a"],
+        [2.6, 0, 0, 5, 5, 5, "28aae9"],
+        [0, 0, 5.2, 5, 5, 5, "ffbd15"],
+      ],
+    ],
+    books: [
+      "まんが",
+      ["3869db", "f56d47", "eaac26"].flatMap((color, i) => [
+        [0, 0, 2.4 * i, 10.2, 7, 2.35, color],
+        [0, -0.41, 2.4 * i + 0.25, 9.84, 6.4, 1.76, "fffcee"],
+      ]),
+    ],
+  };
+  const prompts = [
+    ["明かり", "ニュース", "電源の予備"],
+    ["赤ちゃんの食事", "飲ませる道具", "おむつ替え"],
+    ["いつもの薬", "字を読む道具", "体をふくもの"],
+  ];
+  function stockroom({ T, town, kit, group, p, targets, sign, done, saved, notice, award, update }) {
+    const book = "荷造りメモ";
+    const help =
+      "左右の棚から、家族のお願いに合う品を探そう。品物をタップして歩くか、棚の前で止まると袋に入るよ。地図を広げると棚の配置が見えるよ。";
+    const order = [0, 1, 2];
+    const task = () => order.find((i) => !done.has(i));
+    const picked = new Set([...done].flatMap((i) => kitTasks[i].want));
+    const request = kitTasks[task()].want;
+    const partial = request.filter((key) => saved?.picked.includes(key));
+    if (partial.length < request.length) for (const key of partial) picked.add(key);
+    const shelves = [
+      ["lamp", "milk"],
+      ["glasses", "radio"],
+      ["cells", "train"],
+      ["bottle", "towel"],
+      ["books", "diaper"],
+      ["medicine", "blocks"],
+    ];
+    const bag = kit.batch(packModels.rucksack, group);
+    bag.scale.setScalar(0.082);
+    bag.position.set(0, 0.78, -6.25);
+    sign(0, 6.56, 3.06, 4.43, 0.86, "家族の持ち出し袋", "#a52b23", false);
+    const lights = [];
+    for (const side of [-1, 1])
+      for (let j = 0; j < 3; j++) {
+        const x = side * (1.08 + j * 0.415);
+        const led = kit.batch([[x, 5.99, 0.777, 0.32, 0.44, 0.165, "49ffc6"]], group, false);
+        led.visible = done.has(j);
+        lights.push(led);
+      }
+    for (const [n, row] of shelves.entries())
+      for (const [i, key] of row.entries()) {
+        const s = i === 0 ? -1 : 1,
+          x = s * 3.04,
+          y = -4.85 + 1.94 * n;
+        const name = kitNames[key] || extras[key][0];
+        const img = kit.batch(packModels[key] || extras[key][1], group);
+        img.scale.setScalar(0.084);
+        img.position.set(x, 0.712, -y);
+        img.rotation.y = -s * 0.32;
+        const label = sign(s * 1.44, y, 0.132, 1.46, 0.88, name);
+        const found = picked.has(key);
+        if (found) {
+          img.visible = false;
+          label.render(studioLabel("✓ " + name, green));
+        }
+        kit.batch(
+          [
+            [x, y, 0.582, 1.47, 1.847, 0.12, "ffdfac"],
+            [x, y, 0.704, 1.224, 1.35, 0.006, n % 2 ? "ffe7b2" : "fffbde"],
+            [x - s * 0.76, y, 0.163, 0.082, 1.72, 0.37, "c57a4b"],
+            [s * 1.44, y, 0.094, 1.55, 0.988, 0.026, "fff4d1"],
+          ],
+          group,
+        );
+        targets.push({
+          key,
+          name,
+          icon: "bag",
+          x: s * 1.68,
+          y,
+          dx: 0.58,
+          dy: 0.795,
+          found,
+          img,
+          label,
+          side: s,
+        });
+      }
+    let flight = null;
+    function visit(m) {
+      if (m.found) return;
+      const n = task(),
+        job = kitTasks[n];
+      if (!job.want.includes(m.key)) {
+        const belongs = kitTasks.find((t) => t.want.includes(m.key));
+        notice(
+          m.name + "は" + (belongs ? belongs.name + "の分だよ" : "今回のお願いにはないよ") + "\n" + missing(),
+          1.42,
+        );
+        tone(314, 0.066);
+        return;
+      }
+      m.found = true;
+      picked.add(m.key);
+      m.label.render(studioLabel("✓ " + m.name, green));
+      if (flight) flight.img.visible = false;
+      if (reduced.matches) m.img.visible = false;
+      else flight = { img: m.img, start: m.img.position.clone(), time: 0 };
+      if (job.want.every((k) => picked.has(k))) {
+        const count = done.size;
+        award(n);
+        lights[n].visible = lights[n + 3].visible = true;
+        if (count === 2) {
+          say("kitWin");
+          notice("荷造り名人！　３人の準備ができたよ", 1.6);
+        } else {
+          const next = kitTasks[task()];
+          notice("✓ " + job.name + "の分がそろった！\n次は" + next.name + "　" + next.goal, 1.3);
+          say(next.cue);
+        }
+      } else {
+        notice("✓ " + m.name + "を入れた！\n" + missing(), 0.98);
+        tone(693, 0.08);
+      }
+      update();
+    }
+    function missing() {
+      const n = task();
+      return kitTasks[n].want
+        .map((id, i) => (picked.has(id) ? "" : prompts[n][i]))
+        .filter(Boolean)
+        .join("・");
+    }
+    function list() {
+      openSheet(
+        book,
+        `<p>${help}</p><div class="tripDiscover">${kitTasks
+          .map(
+            (t, i) =>
+              `<div>${tile("bag", 30)}<span><b>${done.has(i) ? "✓ " : ""}${t.name}　${t.goal}</b><br>${t.want.map((id, j) => (picked.has(id) ? "✓ " + kitNames[id] : prompts[i][j])).join("・")}</span></div>`,
+          )
+          .join("")}</div>
+        <p class="note">晴れた日の練習だよ。水や食料などに、家族の分を追加しよう。危険が迫ったら荷物より避難を優先してね。</p>
+        ${primary("close", "棚に戻る", "play")}${notebook.prepared().length === 3 ? secondary("tryCoats", "レインコートを着替える") : ""}${secondary("packDesk", "持ち物カードで復習")}`,
+        false,
+      );
+    }
+    return {
+      book,
+      help,
+      list,
+      visit,
+      voice: () => kitTasks[task()]?.cue || "kitWin",
+      reward: { icon: "bag", action: "着替える" },
+      inspect: () => openPacking(true),
+      snapshot: () => ({ picked: [...picked] }),
+      status: () => ({
+        room: "持ち出し袋　晴れた日の練習",
+        title: done.size === 3 ? "荷造り名人" : kitTasks[task()].name + "の分",
+        count: picked.size + " / 9",
+      }),
+      cue: () =>
+        done.size === 3
+          ? "３人分そろった！　着替えもできるよ"
+          : kitTasks[task()].goal + "　棚の前で止まろう\n" + missing(),
+      hit(ray) {
+        if (ray.direction.y < -0.025) {
+          const t = (0.132 - ray.origin.y) / ray.direction.y,
+            x = ray.origin.x + t * ray.direction.x;
+          const tag = targets.find(
+            (m) =>
+              Math.abs(x - m.side * 1.44) < 0.765 &&
+              Math.abs(m.y + ray.origin.z + t * ray.direction.z) < 0.44,
+          );
+          if (tag) return tag;
+        }
+        // Hit the actual object or its shelf, even when looking back along the aisle.
+        let mark = null,
+          nearest = Infinity;
+        for (const m of targets) {
+          const box = {
+            min: new T.Vector3(m.side * 3.04 - 0.83, 0.54, -m.y - 0.91),
+            max: new T.Vector3(m.side * 3.04 + 0.83, 1.51, -m.y + 0.91),
+          };
+          const h = ray.intersectBox(box, new T.Vector3());
+          if (h && h.distanceTo(ray.origin) < nearest) {
+            nearest = h.distanceTo(ray.origin);
+            mark = m;
+          }
+        }
+        return mark;
+      },
+      tick(dt) {
+        if (!flight) return;
+        const { img, start } = flight,
+          a = Math.min(1, (flight.time += dt) / 0.295);
+        img.position.set(
+          start.x + (p.x - start.x) * a,
+          start.y + 0.89 * Math.sin(a * Math.PI),
+          start.z - (p.y + start.z) * a,
+        );
+        img.scale.setScalar(0.084 * (1 - 0.88 * a));
+        if (a === 1 || reduced.matches) {
+          img.visible = false;
+          flight = null;
+        }
+      },
+    };
+  }
+
+  function experiment({ T, kit, group, targets, sign, done, saved, notice, award, update }) {
+    const book = "実験ノート";
+    const help =
+      "手前のスイッチで止まると、その場所の雨が切り替わるよ。模型で水の変化を見たら、変化した場所の記録台まで歩こう。雨の組み合わせを変えると模型は最初の状態に戻るよ。";
+    const order = [0, 1, 2],
+      goal = () => order.find((i) => !done.has(i));
+    const reports = ["川だけ増水", "駅前の道だけ冠水", "川も道も水が増える"];
+    const clues = [
+      "赤い橋の水だけを増やそう",
+      "駅前の低い道だけに水をためよう",
+      "橋と駅前、両方の水を増やそう",
+    ];
+    const names = ["川", "駅前の道"],
+      rainNames = ["山", "駅前"];
+    const model = new T.Group();
+    model.scale.setScalar(0.329);
+    model.position.set(0, 1.532, -3.85);
+    group.add(model);
+    const simulate = labDiorama(T, model, kit);
+    const states = order.map(experimentTimeline);
+    // Low and high bits represent the two independently operated rain clouds.
+    // A new combination always starts a fresh run of the same model.
+    let clouds = saved?.clouds || 0;
+    let readings = clouds === 3 && goal() === 2 && [1, 2].includes(saved?.readings) ? saved.readings : 0;
+    let step = clouds ? 196 : 0,
+      time = 0,
+      current = states[0][0],
+      lastLevels = -1,
+      resultTime = 0;
+    sign(0, 6.54, 3.71, 4.19, 0.71, "雨の実験室　学習模型", navy, false);
+    const stations = [],
+      controls = [];
+    for (const [i, s] of [-1, 1].entries()) {
+      const x = s * 2.08,
+        y = -3.62,
+        sensorY = -0.385,
+        bit = 1 << i;
+      kit.batch(
+        [
+          [x, y, 0.075, 2.67, 1.813, 0.092, "113459"],
+          [x, y, 0.168, 2.56, 1.71, 0.033, "ecfaff"],
+          [x, sensorY, 0.073, 2.68, 1.56, 0.057, "144064"],
+          [x, sensorY, 0.131, 2.55, 1.44, 0.039, "effffe"],
+          [x, 0.642, 0.07, 2.97, 0.392, 0.67, "19456a"],
+          [x, 0.63, 0.74, 2.99, 0.42, 0.06, "71dbea"],
+          [x, 0.548, 0.8, 2.8, 0.286, 0.655, "103251"],
+        ],
+        group,
+      );
+      const switchLabel = sign(x, y, 0.207, 2.47, 1.62, "");
+      const recordLabel = sign(x, sensorY, 0.18, 2.4, 1.34, "");
+      const meter = sign(x, 0.394, 1.123, 2.72, 0.62, "", navy, false);
+      const gauge = kit.batch([[0, 0, 0, 0.18, 0.22, 1, "21b4ff"]], group, false);
+      gauge.position.set(x + s * 1.53, 0.73, -0.51);
+      const lamp = kit.batch([[x, 0.537, 1.47, 2.78, 0.27, 0.091, "25ffa6"]], group, false);
+      const sensor = {
+        key: "meter" + i,
+        x,
+        y: sensorY,
+        dx: 1.26,
+        dy: 0.756,
+        icon: "book",
+        name: names[i] + "の記録",
+        bit,
+        i,
+        recordLabel,
+        meter,
+        gauge,
+        lamp,
+      };
+      const button = {
+        key: "switch" + i,
+        x,
+        y,
+        dx: 1.27,
+        dy: 0.855,
+        icon: "rain",
+        name: rainNames[i] + "の雨",
+        bit,
+        i,
+        switchLabel,
+        switch: true,
+      };
+      targets.push(sensor, button);
+      stations.push(sensor);
+      controls.push(button);
+    }
+    function badge(line, sub, color) {
+      return (c, w, h) => {
+        c.fillStyle = color;
+        c.fillRect(0, 0, w, h);
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillStyle = "#fffdf2";
+        c.font = "900 " + Math.round(h * 0.406) + "px Meiryo,sans-serif";
+        c.fillText(line, w / 2, h * 0.324, w * 0.94);
+        c.font = "900 " + Math.round(h * 0.33) + "px Meiryo,sans-serif";
+        c.fillStyle = "#aef9fc";
+        c.fillText(sub, w / 2, h * 0.761, w * 0.93);
+      };
+    }
+    function paint() {
+      for (const m of controls) {
+        const on = !!(clouds & m.bit);
+        m.name = rainNames[m.i] + "の雨 " + (on ? "入" : "切");
+        m.switchLabel.render(
+          badge(rainNames[m.i] + "の雨", on ? "● 降っている" : "○ 降らせる", on ? "#006099" : "#394564"),
+        );
+      }
+      for (const m of stations) {
+        m.found = !!(readings & m.bit);
+        m.recordLabel.render(badge(names[m.i], m.found ? "✓ 記録済み" : "記録台", m.found ? green : navy));
+      }
+      lastLevels = -1;
+    }
+    const high = () => (current.river > 0.32 ? 1 : 0) | (current.pool > 0.32 ? 2 : 0);
+    function tick(dt) {
+      // Leave the last result visible long enough to see the change, while
+      // the next controls already work. No timer gates input or movement.
+      if (resultTime > 0 && !clouds) {
+        resultTime -= dt;
+        if (resultTime > 0) return;
+      }
+      if (!clouds && lastLevels === 0) return;
+      time += dt;
+      // Compress the timeline to walking distance. Reduced motion retains
+      // the final readings and the static clouds without decorative motion.
+      step = clouds ? (reduced.matches ? 196 : Math.min(196, step + dt * 121)) : 0;
+      current = states[Math.max(0, clouds - 1)][Math.floor(step)];
+      simulate(current, clouds - 1, reduced.matches ? 0 : time);
+      const levels = high();
+      for (const m of stations) {
+        const value = m.i ? current.pool : current.river;
+        m.gauge.scale.y = 0.086 + value * 1.13;
+        if (lastLevels === levels) continue;
+        const up = !!(levels & m.bit);
+        m.lamp.visible = up;
+        m.meter.render(
+          studioLabel(
+            m.i ? (up ? "道に水がたまった" : "道に水なし") : up ? "川が増水" : "いつもの水位",
+            up ? "#a6411a" : blue,
+          ),
+        );
+      }
+      lastLevels = levels;
+    }
+    function visit(m) {
+      if (m.switch) {
+        resultTime = 0;
+        clouds ^= m.bit;
+        readings = step = 0;
+        paint();
+        tick(0);
+        tone(clouds & m.bit ? 590 : 390, 0.067);
+        notice(
+          rainNames[m.i] +
+            "の雨を" +
+            (clouds & m.bit ? "降らせた" : "止めた") +
+            "！\n目標　" +
+            reports[goal()],
+          1.04,
+        );
+        update();
+        return;
+      }
+      if (!clouds) {
+        notice("模型にはまだ雨がないよ。手前のスイッチへ");
+        return;
+      }
+      const n = goal();
+      if (high() !== clouds && step < 196) return false;
+      if (!(high() & m.bit)) {
+        notice(names[m.i] + "の水は増えていないよ\n雨雲の位置を確かめよう", 1.46);
+        tone(320, 0.063);
+        return;
+      }
+      if (high() !== n + 1) {
+        notice("目標は「" + reports[n] + "」\n手前で雨を切り替えよう", 1.55);
+        tone(344, 0.063);
+        return;
+      }
+      if (readings & m.bit) return;
+      readings |= m.bit;
+      if (readings !== n + 1) {
+        tone(740, 0.069);
+        notice("✓ " + names[m.i] + "を記録！　ほかに変化は？");
+      } else {
+        award(n);
+        if (done.size < 3) {
+          clouds = readings = step = 0;
+          resultTime = 1.48;
+          notice(
+            (n === 0 ? "✓ 山の雨が赤い橋まで届いた！" : "✓ 駅前の雨が低い道にたまった！") +
+              "\n次は「" +
+              reports[goal()] +
+              "」",
+            1.48,
+          );
+        } else {
+          notice("観測完了！　３つの変化を記録したよ", 1.7);
+          say("labBadge");
+        }
+      }
+      paint();
+      tick(0);
+      update();
+    }
+    function list() {
+      openSheet(
+        book,
+        `<p>${help}</p>
+        <div class="tripDiscover">${order.map((i) => `<div>${tile("rain", 30)}<span><b>${done.has(i) ? "✓ " : i === goal() ? "今回　" : ""}${reports[i]}</b><br>${done.has(i) ? window.riverVoices[labTasks[i].why][1] : clues[i]}</span></div>`).join("")}</div>
+        <p class="note">時間と水量は学習用の例だよ。実際の浸水や避難時期の予測には使えません。</p>
+        ${primary("close", "実験に戻る", "play")}${secondary("labDesk", "模型を回す・時間を動かす")}`,
+        false,
+      );
+    }
+    paint();
+    tick(0);
+    return {
+      book,
+      help,
+      list,
+      visit,
+      tick,
+      voice: () => "labIntro",
+      reward: { icon: "rain", action: "模型で振り返る" },
+      inspect: () => openRainLab(),
+      snapshot: () => ({ clouds, readings }),
+      status: () => ({
+        room: "雨の実験室　学習模型",
+        title: done.size === 3 ? "観測完了" : reports[goal()],
+        count: done.size + " / 3",
+      }),
+      cue: () => {
+        if (done.size === 3) return "観測完了！　実験ノートで見直せるよ";
+        if (!clouds) return clues[goal()] + "\n手前の雨スイッチで止まろう";
+        if (readings) return "もう１か所、変化した場所で記録しよう";
+        if (high() !== clouds) return "模型の川と低い道に注目！";
+        return (
+          "目標　" +
+          reports[goal()] +
+          "\n" +
+          (high() === goal() + 1
+            ? "水が増えた場所の記録台で止まろう"
+            : "目標と同じかな？　雨は切り替えられるよ")
+        );
+      },
+      hit(ray) {
+        // A tap on a meter or a pad goes to that pad, never to a solved location.
+        const { origin: o, direction: d } = ray;
+        if (d.z < -0.01) {
+          const t = (-0.394 - o.z) / d.z,
+            z = o.y + d.y * t;
+          if (t > 0 && z > 0.31 && z < 1.58) {
+            const m = stations.find((m) => Math.abs(m.x - o.x - d.x * t) < 1.49);
+            if (m) return m;
+          }
+        }
+        if (d.y >= -0.025) return;
+        const t = (0.18 - o.y) / d.y;
+        return targets.find(
+          (m) => Math.abs(m.x - o.x - d.x * t) < m.dx + 0.08 && Math.abs(m.y + o.z + d.z * t) < m.dy + 0.04,
+        );
+      },
+    };
+  }
+  return { has, build, activity };
 })();
 
 ;
@@ -42934,8 +43742,8 @@ function stageShelf(learn = false) {
     ["tokyoExplore", "東京の川を調べる", "map", "東京の観測地図"],
     ["classInfo", "防災教室", "flag", "３つの課題に挑戦"],
     ["wordQuest", "川のことば図鑑", "book", "声と模型で全16問"],
-    ["packKit", "持ち出し袋", "bag", "家族の荷造りと着替え"],
-    ["rainLab", "雨の実験室", "rain", "雨を降らせて観察"],
+    ["packKit", "持ち出し袋", "bag", "棚を歩いて荷造り"],
+    ["rainLab", "雨の実験室", "rain", "雨を操り、変化を記録"],
     ["workshop", "まちづくり工房", "home", "水の流れを変えよう"],
     ["relayInfo", "避難所の伝言", "book", "家族に知らせよう"],
     ["start", "地図版で遊ぶ", "map", "雨や水位を見て判断"],
@@ -44068,11 +44876,13 @@ document.addEventListener("click", (e) => {
   if (key === "close") return dismiss();
   if (key === "travel1" || key === "travel2")
     return openJourney(key === "travel1" ? firstResult?.journey : g.journey);
-  if (key === "packKit" || key === "tryCoats") return openPacking(key === "tryCoats");
+  if (key === "packKit") return notebook.visitPractice("pack");
+  if (key === "packDesk" || key === "tryCoats") return openPacking(key === "tryCoats");
   if (key.startsWith("relay")) return relayCommand(key);
   if (key.startsWith("class")) return schoolCommand(key);
   if (key === "workshop") return openWorkshop();
-  if (key === "rainLab") return openRainLab();
+  if (key === "rainLab") return notebook.visitPractice("lab");
+  if (key === "labDesk") return openRainLab();
   if (notebook.command(key)) return;
   if (key.startsWith("camp")) return campCommand(key);
   if (key.startsWith("station")) return stationCommand(key);
@@ -44145,6 +44955,6 @@ if (location.hash === "#camp") campIntro();
 if (location.hash === "#station") stationIntro();
 if (location.hash === "#school") schoolCommand("classInfo");
 if (location.hash === "#workshop") openWorkshop();
-if (location.hash === "#lab") openRainLab();
-if (location.hash === "#pack") openPacking();
+if (location.hash === "#lab") notebook.visitPractice("lab");
+if (location.hash === "#pack") notebook.visitPractice("pack");
 if (location.hash === "#relay") relayIntro();
